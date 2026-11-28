@@ -1,0 +1,210 @@
+import React, { useEffect, useState } from 'react';
+import { ArrowRight, BadgeCheck, Calendar, GraduationCap } from 'lucide-react';
+import { CLUB_INFO, MIND_MASTERS_SEASON_2 } from '../data/clubData';
+import { AuthSession } from '../types/ckc';
+import { CkcLogo } from './Logo';
+
+interface HeroSectionProps {
+  session: AuthSession | null;
+  onOpenTournamentRegister: (categoryId?: 'u19' | 'u15' | 'u13' | 'open') => void;
+  onOpenAuth: (mode: 'signin' | 'register') => void;
+}
+
+function getCountdownToEvent(targetIso: string) {
+  const targetMs = new Date(`${targetIso}T09:00:00+05:30`).getTime();
+  const diff = Math.max(0, targetMs - Date.now());
+  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+  const hours = Math.floor((diff / (1000 * 60 * 60)) % 24);
+  const mins = Math.floor((diff / (1000 * 60)) % 60);
+  return {
+    days: String(days).padStart(2, '0'),
+    hours: String(hours).padStart(2, '0'),
+    mins: String(mins).padStart(2, '0'),
+  };
+}
+
+export const HeroSection: React.FC<HeroSectionProps> = ({
+  session,
+  onOpenTournamentRegister,
+  onOpenAuth,
+}) => {
+  const [countdown, setCountdown] = useState(() =>
+    getCountdownToEvent(MIND_MASTERS_SEASON_2.startDateIso)
+  );
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setCountdown(getCountdownToEvent(MIND_MASTERS_SEASON_2.startDateIso));
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <section id="home" className="relative bg-transparent">
+      {/* Transparent Hero Banner with Monochrome Chess Focal Glass */}
+      <div className="relative border-b border-white/10">
+        <div className="mx-auto flex max-w-7xl flex-col justify-between gap-10 px-4 pb-16 pt-12 sm:px-6 sm:pb-24 sm:pt-16 lg:flex-row lg:items-center lg:px-8">
+          {/* Left Hero Copy */}
+          <div className="max-w-xl">
+            <div className="liquid-glass-subtle inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-mono-id text-[11px] font-semibold uppercase tracking-[0.2em] text-zinc-200">
+              <span>♔ Chess Knight Club • chessknightclub.in</span>
+            </div>
+
+            <h1 className="mt-5 font-display text-3xl font-bold leading-[1.12] tracking-tight text-white sm:text-5xl lg:text-[3.4rem]">
+              Welcome to{' '}
+              <span className="bg-gradient-to-r from-white via-zinc-300 to-zinc-500 bg-clip-text text-transparent">
+                Chess Knight Club
+              </span>{' '}
+              where every move builds mastery
+            </h1>
+            <p className="mt-4 max-w-lg text-sm leading-relaxed text-zinc-300 sm:text-base">
+              We build structured over-the-board tournaments, beginner online coaching
+              concepts, and permanent CKC Player IDs with complete transparency.
+            </p>
+
+            <div className="mt-7 flex flex-wrap items-center gap-3.5">
+              <button
+                type="button"
+                onClick={() => onOpenTournamentRegister('open')}
+                className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3.5 text-xs font-bold uppercase tracking-wider text-black shadow-[0_10px_34px_rgba(255,255,255,0.18)] transition-opacity hover:opacity-90"
+              >
+                Register Now
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
+              <a
+                href="#tournaments"
+                className="liquid-glass-subtle inline-flex items-center gap-2 rounded-xl px-5 py-3.5 text-xs font-semibold uppercase tracking-wider text-white transition-colors hover:border-white/40 hover:bg-white/10"
+              >
+                Explore Tournaments
+              </a>
+            </div>
+          </div>
+
+          {/* Right Transparent Frosted Glass Chessboard & Player ID Focal Card */}
+          <div className="w-full max-w-md shrink-0">
+            <div className="liquid-glass overflow-hidden rounded-3xl p-5">
+              <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-black/50">
+                <img
+                  src="/images/hero-chessboard.jpg"
+                  alt="Monochrome luxury wooden chessboard in studio light"
+                  className="aspect-[16/9] w-full object-cover grayscale contrast-125 brightness-90"
+                />
+                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+                <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-xs">
+                  <span className="font-display font-bold text-white">
+                    Mind Masters Open • S2
+                  </span>
+                  <span className="font-mono-id rounded-md border border-white/20 bg-black/60 px-2.5 py-1 text-[11px] text-white backdrop-blur-md">
+                    {countdown.days}d {countdown.hours}h {countdown.mins}m
+                  </span>
+                </div>
+              </div>
+
+              <div className="mt-4 flex items-center justify-between border-b border-white/12 pb-3.5">
+                <div className="flex items-center gap-3">
+                  <CkcLogo size="md" />
+                  <div>
+                    <p className="font-display text-sm font-bold text-white">
+                      Chess Knight Club
+                    </p>
+                    <p className="font-mono-id text-[10px] uppercase tracking-wider text-zinc-400">
+                      Official ID &amp; Season 2
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 font-mono-id text-[10px] text-white">
+                  {session ? 'Verified' : 'Format'}
+                </span>
+              </div>
+
+              <div className="mt-3.5 space-y-2.5 text-xs">
+                <div className="rounded-xl border border-white/12 bg-white/[0.04] p-3">
+                  <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                    <span className="inline-flex items-center gap-1">
+                      <BadgeCheck className="h-3.5 w-3.5 text-white" />
+                      CKC Player ID
+                    </span>
+                    <span className="text-zinc-200">
+                      {session ? 'Active' : 'Specimen'}
+                    </span>
+                  </div>
+                  <p className="font-mono-id mt-1 text-sm font-bold text-white">
+                    {session ? session.user.ckcPlayerId : CLUB_INFO.playerIdExample}
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between pt-1">
+                  <a
+                    href="#player-id"
+                    className="text-xs font-semibold text-zinc-200 hover:text-white hover:underline"
+                  >
+                    Inspect ID Format →
+                  </a>
+                  {!session && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenAuth('register')}
+                      className="text-xs font-semibold text-white underline underline-offset-4"
+                    >
+                      Register / Sign In
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 3 Floating Transparent Blur Glass Tabs */}
+      <div className="relative z-10 mx-auto -mt-8 max-w-6xl px-4 pb-10 sm:px-6 lg:px-8">
+        <div className="grid gap-4 md:grid-cols-3">
+          <a
+            href="#tournaments"
+            className="liquid-glass flex items-center justify-between gap-3 rounded-2xl px-5 py-4 transition-all hover:-translate-y-0.5 hover:border-white/35"
+          >
+            <div className="flex items-center gap-3">
+              <Calendar className="h-4 w-4 shrink-0 text-white" />
+              <span className="font-display text-xs font-semibold text-white sm:text-sm">
+                Mind Masters S2 • 3 Jan 2027
+              </span>
+            </div>
+            <span className="font-mono-id text-[11px] font-semibold text-zinc-300">
+              ₹16,000*
+            </span>
+          </a>
+
+          <a
+            href="#player-id"
+            className="liquid-glass flex items-center justify-between gap-3 rounded-2xl px-5 py-4 transition-all hover:-translate-y-0.5 hover:border-white/35"
+          >
+            <div className="flex items-center gap-3">
+              <BadgeCheck className="h-4 w-4 shrink-0 text-white" />
+              <span className="font-display text-xs font-semibold text-white sm:text-sm">
+                Permanent CKC Player IDs
+              </span>
+            </div>
+            <span className="font-mono-id text-[11px] font-semibold text-zinc-300">
+              Active
+            </span>
+          </a>
+
+          <a
+            href="#academy"
+            className="liquid-glass flex items-center justify-between gap-3 rounded-2xl px-5 py-4 transition-all hover:-translate-y-0.5 hover:border-white/35"
+          >
+            <div className="flex items-center gap-3">
+              <GraduationCap className="h-4 w-4 shrink-0 text-white" />
+              <span className="font-display text-xs font-semibold text-white sm:text-sm">
+                4-Week Beginner Academy
+              </span>
+            </div>
+            <span className="font-mono-id text-[11px] font-semibold text-zinc-300">
+              12 Sessions
+            </span>
+          </a>
+        </div>
+      </div>
+    </section>
+  );
+};

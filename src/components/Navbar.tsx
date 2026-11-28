@@ -1,0 +1,215 @@
+import React, { useState } from 'react';
+import { Menu, X, UserCheck, LogOut, LayoutDashboard } from 'lucide-react';
+import { hasStaffPanelAccess } from '../services/ckcService';
+import { CkcLogo } from './Logo';
+import { AuthSession } from '../types/ckc';
+
+interface NavbarProps {
+  session: AuthSession | null;
+  onOpenAuth: (mode: 'signin' | 'register') => void;
+  onOpenPanel: () => void;
+  onSignOut: () => void;
+}
+
+const NAV_LINKS = [
+  { label: 'Home', href: '#home' },
+  { label: 'About', href: '#about' },
+  { label: 'Tournaments', href: '#tournaments' },
+  { label: 'Academy', href: '#academy' },
+  { label: 'Player ID', href: '#player-id' },
+  { label: 'Announcements', href: '#announcements' },
+  { label: 'Contact', href: '#contact' },
+];
+
+export const Navbar: React.FC<NavbarProps> = ({
+  session,
+  onOpenAuth,
+  onOpenPanel,
+  onSignOut,
+}) => {
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const canOpenPanel = hasStaffPanelAccess(session?.user);
+
+  return (
+    <header className="sticky top-0 z-50 border-b border-white/12 bg-black/45 backdrop-blur-2xl">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
+        {/* Brand */}
+        <a
+          href="#home"
+          className="group flex items-center gap-3 focus:outline-none"
+          aria-label="Chess Knight Club Home"
+        >
+          <CkcLogo size="md" />
+          <div className="leading-tight">
+            <span className="block font-display text-base font-bold tracking-tight text-white transition-opacity group-hover:opacity-80 sm:text-lg">
+              Chess Knight Club
+            </span>
+            <span className="block font-mono-id text-[10px] uppercase tracking-[0.18em] text-zinc-400">
+              chessknightclub.in
+            </span>
+          </div>
+        </a>
+
+        {/* Desktop Nav */}
+        <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary Navigation">
+          {NAV_LINKS.map((link) => (
+            <a
+              key={link.href}
+              href={link.href}
+              className="rounded-lg px-3 py-2 text-xs font-medium text-zinc-300 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              {link.label}
+            </a>
+          ))}
+        </nav>
+
+        {/* Desktop Auth / CTA / Panel Actions */}
+        <div className="hidden items-center gap-2.5 lg:flex">
+          {session ? (
+            <div className="flex items-center gap-2">
+              {canOpenPanel && (
+                <button
+                  type="button"
+                  onClick={onOpenPanel}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3.5 py-2 text-xs font-bold text-black transition-opacity hover:opacity-90"
+                >
+                  <LayoutDashboard className="h-3.5 w-3.5" />
+                  {session.user.role === 'admin' ? 'Admin Panel' : 'Member Panel'}
+                </button>
+              )}
+              <div className="flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 backdrop-blur-md">
+                <UserCheck className="h-4 w-4 text-white" />
+                <div className="text-left leading-tight">
+                  <p className="text-xs font-semibold text-white">
+                    {session.user.fullName}
+                  </p>
+                  <p className="font-mono-id text-[10px] text-zinc-300">
+                    {session.user.ckcPlayerId}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="ml-1 rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                  title="Sign out"
+                  aria-label="Sign out"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => onOpenAuth('signin')}
+                className="rounded-lg border border-white/20 bg-white/[0.06] px-4 py-2 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:border-white/45 hover:bg-white/12"
+              >
+                Sign In
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenAuth('register')}
+                className="rounded-lg bg-white px-5 py-2.5 text-xs font-bold text-black transition-opacity hover:opacity-90"
+              >
+                Register
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Mobile Toggle */}
+        <button
+          type="button"
+          onClick={() => setMobileOpen((prev) => !prev)}
+          className="inline-flex items-center justify-center rounded-lg border border-white/20 bg-white/[0.06] p-2 text-white lg:hidden"
+          aria-expanded={mobileOpen}
+          aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+        >
+          {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+        </button>
+      </div>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div className="border-t border-white/12 bg-black/80 px-4 py-4 backdrop-blur-2xl lg:hidden">
+          <nav className="flex flex-col space-y-1" aria-label="Mobile Navigation">
+            {NAV_LINKS.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                onClick={() => setMobileOpen(false)}
+                className="rounded-lg px-3 py-2.5 text-sm font-medium text-zinc-300 hover:bg-white/10 hover:text-white"
+              >
+                {link.label}
+              </a>
+            ))}
+          </nav>
+
+          <div className="mt-4 space-y-2.5 border-t border-white/12 pt-4">
+            {session ? (
+              <>
+                {canOpenPanel && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      onOpenPanel();
+                    }}
+                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-white py-2.5 text-xs font-bold text-black"
+                  >
+                    <LayoutDashboard className="h-4 w-4" />
+                    {session.user.role === 'admin' ? 'Open Admin Panel' : 'Open Member Panel'}
+                  </button>
+                )}
+                <div className="flex items-center justify-between rounded-lg border border-white/15 bg-white/[0.06] p-3">
+                  <div>
+                    <p className="text-sm font-semibold text-white">
+                      {session.user.fullName}
+                    </p>
+                    <p className="font-mono-id text-xs text-zinc-300">
+                      {session.user.ckcPlayerId}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSignOut();
+                      setMobileOpen(false);
+                    }}
+                    className="rounded-lg border border-white/20 bg-white/10 px-3 py-1.5 text-xs font-medium text-white"
+                  >
+                    Sign Out
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onOpenAuth('signin');
+                  }}
+                  className="rounded-lg border border-white/20 bg-white/[0.06] py-2.5 text-xs font-semibold text-white"
+                >
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onOpenAuth('register');
+                  }}
+                  className="rounded-lg bg-white py-2.5 text-xs font-bold text-black"
+                >
+                  Register
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </header>
+  );
+};
