@@ -28,6 +28,9 @@ function ensureColumns(db: DatabaseSync): void {
     ['agreed_at', 'TEXT'],
     ['panel_permissions', "TEXT NOT NULL DEFAULT '[]'"],
     ['is_active', 'INTEGER NOT NULL DEFAULT 1'],
+    ['department', 'TEXT'],
+    ['designation', 'TEXT'],
+    ['admin_notes', 'TEXT'],
   ];
 
   for (const [col, definition] of userAdditions) {
@@ -44,6 +47,22 @@ function ensureColumns(db: DatabaseSync): void {
   }
   if (!inqCols.has('admin_note')) {
     db.exec('ALTER TABLE inquiries ADD COLUMN admin_note TEXT;');
+  }
+
+  const regCols = new Set(
+    (db.prepare('PRAGMA table_info(tournament_registrations)').all() as { name: string }[]).map((c) => c.name)
+  );
+  if (!regCols.has('attendance_status')) {
+    db.exec("ALTER TABLE tournament_registrations ADD COLUMN attendance_status TEXT NOT NULL DEFAULT 'pending';");
+  }
+  if (!regCols.has('is_waitlisted')) {
+    db.exec('ALTER TABLE tournament_registrations ADD COLUMN is_waitlisted INTEGER NOT NULL DEFAULT 0;');
+  }
+  if (!regCols.has('registration_status')) {
+    db.exec("ALTER TABLE tournament_registrations ADD COLUMN registration_status TEXT NOT NULL DEFAULT 'pending';");
+  }
+  if (!regCols.has('admin_notes')) {
+    db.exec('ALTER TABLE tournament_registrations ADD COLUMN admin_notes TEXT;');
   }
 
   db.exec(
@@ -91,6 +110,9 @@ export function getDb(): DatabaseSync {
       role TEXT NOT NULL DEFAULT 'player',
       panel_permissions TEXT NOT NULL DEFAULT '[]',
       is_active INTEGER NOT NULL DEFAULT 1,
+      department TEXT,
+      designation TEXT,
+      admin_notes TEXT,
       ckc_player_id TEXT NOT NULL UNIQUE,
       player_id_status TEXT NOT NULL DEFAULT 'verified',
       created_at TEXT NOT NULL
@@ -118,10 +140,209 @@ export function getDb(): DatabaseSync {
       payment_id TEXT,
       payment_status TEXT NOT NULL DEFAULT 'pending_payment',
       verification_mode TEXT NOT NULL DEFAULT 'awaiting_gateway_credentials',
+      attendance_status TEXT NOT NULL DEFAULT 'pending',
+      is_waitlisted INTEGER NOT NULL DEFAULT 0,
+      registration_status TEXT NOT NULL DEFAULT 'pending',
+      admin_notes TEXT,
       created_at TEXT NOT NULL,
       verified_at TEXT,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
     );
+
+    CREATE TABLE IF NOT EXISTS tournaments (
+      id TEXT PRIMARY KEY,
+      slug TEXT UNIQUE,
+      title TEXT NOT NULL,
+      season_label TEXT,
+      description TEXT NOT NULL,
+      organizer TEXT NOT NULL DEFAULT 'Chess Knight Club',
+      contact_email TEXT,
+      contact_phone TEXT,
+      poster_path TEXT,
+      gallery_paths TEXT NOT NULL DEFAULT '[]',
+      start_date_label TEXT NOT NULL,
+      start_date_iso TEXT NOT NULL,
+      registration_open_at TEXT,
+      registration_close_at TEXT,
+      venue TEXT NOT NULL DEFAULT 'To be confirmed',
+      format_summary TEXT NOT NULL,
+      time_control TEXT NOT NULL DEFAULT 'To be confirmed',
+      rounds TEXT NOT NULL DEFAULT 'To be confirmed',
+      rules_text TEXT,
+      eligibility_text TEXT,
+      capacity INTEGER,
+      default_fee_inr INTEGER NOT NULL DEFAULT 300,
+      prize_pool_inr INTEGER NOT NULL DEFAULT 0,
+      prize_summary_note TEXT,
+      sponsors TEXT NOT NULL DEFAULT '[]',
+      status TEXT NOT NULL DEFAULT 'upcoming',
+      is_published INTEGER NOT NULL DEFAULT 1,
+      is_featured INTEGER NOT NULL DEFAULT 0,
+      is_archived INTEGER NOT NULL DEFAULT 0,
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS tournament_categories (
+      id TEXT PRIMARY KEY,
+      tournament_id TEXT NOT NULL,
+      category_key TEXT NOT NULL,
+      name TEXT NOT NULL,
+      day_label TEXT NOT NULL,
+      event_date TEXT,
+      schedule_text TEXT,
+      registration_deadline TEXT,
+      entry_fee_inr INTEGER NOT NULL,
+      max_seats INTEGER,
+      min_age INTEGER,
+      max_age INTEGER,
+      eligibility_note TEXT NOT NULL,
+      category_prize_pool_inr INTEGER NOT NULL DEFAULT 0,
+      first_prize_inr INTEGER NOT NULL DEFAULT 0,
+      second_prize_inr INTEGER NOT NULL DEFAULT 0,
+      third_prize_inr INTEGER NOT NULL DEFAULT 0,
+      merit_recognition TEXT NOT NULL DEFAULT '4th – 10th Place: Medal + Certificate (no cash prize)',
+      is_enabled INTEGER NOT NULL DEFAULT 1,
+      registration_open INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      UNIQUE (tournament_id, category_key),
+      FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_tournaments_status ON tournaments (status, is_published, is_archived);
+    CREATE INDEX IF NOT EXISTS idx_tournament_categories_tid ON tournament_categories (tournament_id, sort_order);
+
+    CREATE TABLE IF NOT EXISTS expenses (
+      id TEXT PRIMARY KEY,
+      tournament_id TEXT,
+      category TEXT NOT NULL,
+      amount_inr INTEGER NOT NULL,
+      expense_date TEXT NOT NULL,
+      description TEXT NOT NULL,
+      vendor TEXT,
+      receipt_path TEXT,
+      payment_method TEXT NOT NULL DEFAULT 'UPI',
+      payment_status TEXT NOT NULL DEFAULT 'paid',
+      is_archived INTEGER NOT NULL DEFAULT 0,
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE SET NULL,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS finance_income (
+      id TEXT PRIMARY KEY,
+      tournament_id TEXT,
+      source_type TEXT NOT NULL,
+      payer_name TEXT NOT NULL,
+      amount_inr INTEGER NOT NULL,
+      income_date TEXT NOT NULL,
+      reference_note TEXT,
+      payment_method TEXT NOT NULL DEFAULT 'Bank Transfer',
+      status TEXT NOT NULL DEFAULT 'received',
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE SET NULL,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS refunds (
+      id TEXT PRIMARY KEY,
+      registration_id TEXT NOT NULL,
+      ledger_id TEXT,
+      tournament_id TEXT,
+      amount_inr INTEGER NOT NULL,
+      reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'processed',
+      processed_by TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (registration_id) REFERENCES tournament_registrations(id) ON DELETE CASCADE,
+      FOREIGN KEY (ledger_id) REFERENCES finance_ledger(id) ON DELETE SET NULL,
+      FOREIGN KEY (processed_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_expenses_tid ON expenses (tournament_id);
+    CREATE INDEX IF NOT EXISTS idx_finance_income_tid ON finance_income (tournament_id);
+    CREATE INDEX IF NOT EXISTS idx_refunds_reg_id ON refunds (registration_id);
+
+    CREATE TABLE IF NOT EXISTS site_settings (
+      id TEXT PRIMARY KEY,
+      draft_config TEXT NOT NULL DEFAULT '{}',
+      published_config TEXT NOT NULL DEFAULT '{}',
+      updated_by TEXT,
+      updated_at TEXT NOT NULL,
+      published_by TEXT,
+      published_at TEXT,
+      FOREIGN KEY (updated_by) REFERENCES users(id) ON DELETE SET NULL,
+      FOREIGN KEY (published_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS email_campaigns (
+      id TEXT PRIMARY KEY,
+      template_key TEXT NOT NULL,
+      target_group TEXT NOT NULL,
+      tournament_id TEXT,
+      subject TEXT NOT NULL,
+      body_text TEXT NOT NULL,
+      recipient_count INTEGER NOT NULL DEFAULT 0,
+      sent_count INTEGER NOT NULL DEFAULT 0,
+      failed_count INTEGER NOT NULL DEFAULT 0,
+      delivery_status TEXT NOT NULL,
+      recipient_sample TEXT NOT NULL DEFAULT '[]',
+      error_summary TEXT,
+      sent_by TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE SET NULL,
+      FOREIGN KEY (sent_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_email_campaigns_created_at ON email_campaigns (created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS tournament_results (
+      id TEXT PRIMARY KEY,
+      tournament_id TEXT NOT NULL,
+      category_key TEXT NOT NULL,
+      registration_id TEXT,
+      ckc_player_id TEXT,
+      player_name TEXT NOT NULL,
+      rank_position INTEGER NOT NULL,
+      score_points TEXT,
+      cash_prize_inr INTEGER NOT NULL DEFAULT 0,
+      award_title TEXT NOT NULL,
+      certificate_code TEXT UNIQUE NOT NULL,
+      is_published INTEGER NOT NULL DEFAULT 0,
+      notes TEXT,
+      created_by TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (tournament_id, category_key, rank_position),
+      FOREIGN KEY (tournament_id) REFERENCES tournaments(id) ON DELETE CASCADE,
+      FOREIGN KEY (registration_id) REFERENCES tournament_registrations(id) ON DELETE SET NULL,
+      FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_tournament_results_tid_cat
+      ON tournament_results (tournament_id, category_key, rank_position);
+
+    CREATE TABLE IF NOT EXISTS email_otps (
+      id TEXT PRIMARY KEY,
+      email TEXT NOT NULL,
+      purpose TEXT NOT NULL,
+      code_hash TEXT NOT NULL,
+      expires_at TEXT NOT NULL,
+      resend_available_at TEXT NOT NULL,
+      verified_at TEXT,
+      consumed_at TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_email_otps_lookup
+      ON email_otps (email, purpose, created_at DESC);
 
     CREATE TABLE IF NOT EXISTS finance_ledger (
       id TEXT PRIMARY KEY,
@@ -178,6 +399,27 @@ export function getDb(): DatabaseSync {
       created_at TEXT NOT NULL,
       FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL
     );
+
+    CREATE TABLE IF NOT EXISTS audit_logs (
+      id TEXT PRIMARY KEY,
+      actor_user_id TEXT,
+      actor_username TEXT,
+      actor_name TEXT NOT NULL,
+      actor_role TEXT NOT NULL,
+      action TEXT NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT,
+      summary TEXT NOT NULL,
+      previous_value TEXT,
+      new_value TEXT,
+      ip_address TEXT,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (actor_user_id) REFERENCES users(id) ON DELETE SET NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON audit_logs (created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_user_id ON audit_logs (actor_user_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON audit_logs (entity_type, entity_id);
   `);
 
   ensureColumns(db);

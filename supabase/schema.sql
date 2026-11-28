@@ -60,9 +60,12 @@ CREATE TABLE IF NOT EXISTS public.users (
   phone TEXT,
   city TEXT,
   birth_year INTEGER CHECK (birth_year IS NULL OR (birth_year >= 1920 AND birth_year <= 2025)),
-  role TEXT NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin', 'finance', 'marketing', 'coach')),
+  role TEXT NOT NULL DEFAULT 'player' CHECK (role IN ('player', 'admin', 'finance', 'marketing', 'tournament_manager', 'coach', 'custom')),
   panel_permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
   is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  department TEXT,
+  designation TEXT,
+  admin_notes TEXT,
   ckc_player_id TEXT NOT NULL UNIQUE CHECK (ckc_player_id ~ '^CKC-[0-9]{4}-[0-9]{6}$'),
   player_id_status TEXT NOT NULL DEFAULT 'verified' CHECK (player_id_status IN ('pending_verification', 'verified')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -74,7 +77,7 @@ CREATE TABLE IF NOT EXISTS public.tournament_registrations (
   user_id TEXT REFERENCES public.users(id) ON DELETE SET NULL,
   ckc_player_id TEXT CHECK (ckc_player_id IS NULL OR ckc_player_id ~ '^CKC-[0-9]{4}-[0-9]{6}$'),
   tournament_id TEXT NOT NULL,
-  category_id TEXT NOT NULL CHECK (category_id IN ('u19', 'u15', 'u13', 'open')),
+  category_id TEXT NOT NULL,
   category_name TEXT NOT NULL,
   entry_fee_inr INTEGER NOT NULL CHECK (entry_fee_inr > 0),
   player_name TEXT NOT NULL,
@@ -84,8 +87,12 @@ CREATE TABLE IF NOT EXISTS public.tournament_registrations (
   preferred_gateway TEXT NOT NULL CHECK (preferred_gateway IN ('razorpay', 'cashfree', 'phonepe', 'payu')),
   order_id TEXT,
   payment_id TEXT,
-  payment_status TEXT NOT NULL DEFAULT 'pending_payment' CHECK (payment_status IN ('pending_payment', 'paid_verified', 'cancelled')),
+  payment_status TEXT NOT NULL DEFAULT 'pending_payment' CHECK (payment_status IN ('pending_payment', 'paid_verified', 'cancelled', 'refunded')),
   verification_mode TEXT NOT NULL DEFAULT 'awaiting_gateway_credentials',
+  attendance_status TEXT NOT NULL DEFAULT 'pending' CHECK (attendance_status IN ('pending', 'present', 'absent')),
+  is_waitlisted BOOLEAN NOT NULL DEFAULT FALSE,
+  registration_status TEXT NOT NULL DEFAULT 'pending' CHECK (registration_status IN ('pending', 'approved', 'rejected', 'cancelled', 'waitlisted')),
+  admin_notes TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   verified_at TIMESTAMPTZ
 );
@@ -98,7 +105,7 @@ CREATE TABLE IF NOT EXISTS public.finance_ledger (
   order_id TEXT NOT NULL,
   payment_id TEXT,
   amount_inr INTEGER NOT NULL CHECK (amount_inr > 0),
-  status TEXT NOT NULL CHECK (status IN ('pending_payment', 'paid_verified', 'cancelled')),
+  status TEXT NOT NULL CHECK (status IN ('pending_payment', 'paid_verified', 'cancelled', 'refunded')),
   verified_by_server BOOLEAN NOT NULL DEFAULT FALSE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -147,6 +154,197 @@ CREATE TABLE IF NOT EXISTS public.announcements (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- 8. Immutable Admin Audit Logs
+CREATE TABLE IF NOT EXISTS public.audit_logs (
+  id TEXT PRIMARY KEY,
+  actor_user_id TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  actor_username TEXT,
+  actor_name TEXT NOT NULL,
+  actor_role TEXT NOT NULL,
+  action TEXT NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT,
+  summary TEXT NOT NULL,
+  previous_value JSONB,
+  new_value JSONB,
+  ip_address TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 9. Full Tournament Control & Categories
+CREATE TABLE IF NOT EXISTS public.tournaments (
+  id TEXT PRIMARY KEY,
+  slug TEXT UNIQUE,
+  title TEXT NOT NULL,
+  season_label TEXT,
+  description TEXT NOT NULL,
+  organizer TEXT NOT NULL DEFAULT 'Chess Knight Club',
+  contact_email TEXT,
+  contact_phone TEXT,
+  poster_path TEXT,
+  gallery_paths JSONB NOT NULL DEFAULT '[]'::jsonb,
+  start_date_label TEXT NOT NULL,
+  start_date_iso TEXT NOT NULL,
+  registration_open_at TEXT,
+  registration_close_at TEXT,
+  venue TEXT NOT NULL DEFAULT 'To be confirmed',
+  format_summary TEXT NOT NULL,
+  time_control TEXT NOT NULL DEFAULT 'To be confirmed',
+  rounds TEXT NOT NULL DEFAULT 'To be confirmed',
+  rules_text TEXT,
+  eligibility_text TEXT,
+  capacity INTEGER,
+  default_fee_inr INTEGER NOT NULL DEFAULT 300 CHECK (default_fee_inr >= 0),
+  prize_pool_inr INTEGER NOT NULL DEFAULT 0 CHECK (prize_pool_inr >= 0),
+  prize_summary_note TEXT,
+  sponsors JSONB NOT NULL DEFAULT '[]'::jsonb,
+  status TEXT NOT NULL DEFAULT 'upcoming' CHECK (
+    status IN ('draft', 'upcoming', 'registration_open', 'registration_closed', 'full', 'ongoing', 'completed', 'cancelled', 'postponed')
+  ),
+  is_published BOOLEAN NOT NULL DEFAULT TRUE,
+  is_featured BOOLEAN NOT NULL DEFAULT FALSE,
+  is_archived BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.tournament_categories (
+  id TEXT PRIMARY KEY,
+  tournament_id TEXT NOT NULL REFERENCES public.tournaments(id) ON DELETE CASCADE,
+  category_key TEXT NOT NULL,
+  name TEXT NOT NULL,
+  day_label TEXT NOT NULL,
+  event_date TEXT,
+  schedule_text TEXT,
+  registration_deadline TEXT,
+  entry_fee_inr INTEGER NOT NULL CHECK (entry_fee_inr >= 0),
+  max_seats INTEGER CHECK (max_seats IS NULL OR max_seats > 0),
+  min_age INTEGER CHECK (min_age IS NULL OR min_age >= 0),
+  max_age INTEGER CHECK (max_age IS NULL OR max_age >= 0),
+  eligibility_note TEXT NOT NULL,
+  category_prize_pool_inr INTEGER NOT NULL DEFAULT 0 CHECK (category_prize_pool_inr >= 0),
+  first_prize_inr INTEGER NOT NULL DEFAULT 0 CHECK (first_prize_inr >= 0),
+  second_prize_inr INTEGER NOT NULL DEFAULT 0 CHECK (second_prize_inr >= 0),
+  third_prize_inr INTEGER NOT NULL DEFAULT 0 CHECK (third_prize_inr >= 0),
+  merit_recognition TEXT NOT NULL DEFAULT '4th – 10th Place: Medal + Certificate (no cash prize)',
+  is_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  registration_open BOOLEAN NOT NULL DEFAULT TRUE,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT uq_tournament_category_key UNIQUE (tournament_id, category_key)
+);
+
+-- 10. Finance: Expenses, Sponsorship/Academy Income & Refunds
+CREATE TABLE IF NOT EXISTS public.expenses (
+  id TEXT PRIMARY KEY,
+  tournament_id TEXT REFERENCES public.tournaments(id) ON DELETE SET NULL,
+  category TEXT NOT NULL,
+  amount_inr INTEGER NOT NULL CHECK (amount_inr >= 0),
+  expense_date TEXT NOT NULL,
+  description TEXT NOT NULL,
+  vendor TEXT,
+  receipt_path TEXT,
+  payment_method TEXT NOT NULL DEFAULT 'UPI',
+  payment_status TEXT NOT NULL DEFAULT 'paid' CHECK (payment_status IN ('paid', 'unpaid')),
+  is_archived BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.finance_income (
+  id TEXT PRIMARY KEY,
+  tournament_id TEXT REFERENCES public.tournaments(id) ON DELETE SET NULL,
+  source_type TEXT NOT NULL CHECK (source_type IN ('sponsorship', 'academy', 'other')),
+  payer_name TEXT NOT NULL,
+  amount_inr INTEGER NOT NULL CHECK (amount_inr > 0),
+  income_date TEXT NOT NULL,
+  reference_note TEXT,
+  payment_method TEXT NOT NULL DEFAULT 'Bank Transfer',
+  status TEXT NOT NULL DEFAULT 'received' CHECK (status IN ('received', 'pending')),
+  created_by TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.refunds (
+  id TEXT PRIMARY KEY,
+  registration_id TEXT NOT NULL REFERENCES public.tournament_registrations(id) ON DELETE CASCADE,
+  ledger_id TEXT REFERENCES public.finance_ledger(id) ON DELETE SET NULL,
+  tournament_id TEXT,
+  amount_inr INTEGER NOT NULL CHECK (amount_inr > 0),
+  reason TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'processed' CHECK (status IN ('initiated', 'processed')),
+  processed_by TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 11. Website Control Center (CMS Draft & Published State)
+CREATE TABLE IF NOT EXISTS public.site_settings (
+  id TEXT PRIMARY KEY,
+  draft_config JSONB NOT NULL DEFAULT '{}'::jsonb,
+  published_config JSONB NOT NULL DEFAULT '{}'::jsonb,
+  updated_by TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  published_by TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  published_at TIMESTAMPTZ
+);
+
+-- 12. Email & Notification Center Campaigns Log
+CREATE TABLE IF NOT EXISTS public.email_campaigns (
+  id TEXT PRIMARY KEY,
+  template_key TEXT NOT NULL,
+  target_group TEXT NOT NULL,
+  tournament_id TEXT REFERENCES public.tournaments(id) ON DELETE SET NULL,
+  subject TEXT NOT NULL,
+  body_text TEXT NOT NULL,
+  recipient_count INTEGER NOT NULL DEFAULT 0 CHECK (recipient_count >= 0),
+  sent_count INTEGER NOT NULL DEFAULT 0 CHECK (sent_count >= 0),
+  failed_count INTEGER NOT NULL DEFAULT 0 CHECK (failed_count >= 0),
+  delivery_status TEXT NOT NULL CHECK (
+    delivery_status IN ('sent', 'partial', 'stored_smtp_unconfigured', 'failed')
+  ),
+  recipient_sample JSONB NOT NULL DEFAULT '[]'::jsonb,
+  error_summary TEXT,
+  sent_by TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- 13. Tournament Results, Winners & Certificates
+CREATE TABLE IF NOT EXISTS public.tournament_results (
+  id TEXT PRIMARY KEY,
+  tournament_id TEXT NOT NULL REFERENCES public.tournaments(id) ON DELETE CASCADE,
+  category_key TEXT NOT NULL,
+  registration_id TEXT REFERENCES public.tournament_registrations(id) ON DELETE SET NULL,
+  ckc_player_id TEXT,
+  player_name TEXT NOT NULL,
+  rank_position INTEGER NOT NULL CHECK (rank_position >= 1),
+  score_points TEXT,
+  cash_prize_inr INTEGER NOT NULL DEFAULT 0 CHECK (cash_prize_inr >= 0),
+  award_title TEXT NOT NULL,
+  certificate_code TEXT UNIQUE NOT NULL,
+  is_published BOOLEAN NOT NULL DEFAULT FALSE,
+  notes TEXT,
+  created_by TEXT REFERENCES public.users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  CONSTRAINT uq_tournament_category_rank UNIQUE (tournament_id, category_key, rank_position)
+);
+
+-- 14. Email OTP Verifications & Password Resets
+CREATE TABLE IF NOT EXISTS public.email_otps (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL,
+  purpose TEXT NOT NULL CHECK (purpose IN ('register_verify', 'password_reset')),
+  code_hash TEXT NOT NULL,
+  expires_at TIMESTAMPTZ NOT NULL,
+  resend_available_at TIMESTAMPTZ NOT NULL,
+  verified_at TIMESTAMPTZ,
+  consumed_at TIMESTAMPTZ,
+  attempts INTEGER NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
 -- Enable Row Level Security on all tables in exposed public schema
 ALTER TABLE public.player_id_sequences ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
@@ -155,6 +353,16 @@ ALTER TABLE public.finance_ledger ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.academy_waitlist ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.inquiries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.announcements ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tournaments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tournament_categories ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.expenses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.finance_income ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.refunds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.site_settings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.email_campaigns ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.tournament_results ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.email_otps ENABLE ROW LEVEL SECURITY;
 
 -- Force RLS and revoke direct Data API table privileges from anon/authenticated
 -- (All writes/reads are mediated by the Express API using service_role)
@@ -165,6 +373,16 @@ REVOKE ALL ON TABLE public.finance_ledger FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.academy_waitlist FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.inquiries FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON TABLE public.announcements FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.audit_logs FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.tournaments FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.tournament_categories FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.expenses FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.finance_income FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.refunds FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.site_settings FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.email_campaigns FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.tournament_results FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.email_otps FROM PUBLIC, anon, authenticated;
 
 GRANT ALL ON TABLE public.player_id_sequences TO service_role;
 GRANT ALL ON TABLE public.users TO service_role;
@@ -173,6 +391,16 @@ GRANT ALL ON TABLE public.finance_ledger TO service_role;
 GRANT ALL ON TABLE public.academy_waitlist TO service_role;
 GRANT ALL ON TABLE public.inquiries TO service_role;
 GRANT ALL ON TABLE public.announcements TO service_role;
+GRANT ALL ON TABLE public.audit_logs TO service_role;
+GRANT ALL ON TABLE public.tournaments TO service_role;
+GRANT ALL ON TABLE public.tournament_categories TO service_role;
+GRANT ALL ON TABLE public.expenses TO service_role;
+GRANT ALL ON TABLE public.finance_income TO service_role;
+GRANT ALL ON TABLE public.refunds TO service_role;
+GRANT ALL ON TABLE public.site_settings TO service_role;
+GRANT ALL ON TABLE public.email_campaigns TO service_role;
+GRANT ALL ON TABLE public.tournament_results TO service_role;
+GRANT ALL ON TABLE public.email_otps TO service_role;
 
 -- Explicit service_role-only RLS policies (anon & authenticated remain denied)
 CREATE POLICY "service_role_only_player_id_sequences"
@@ -189,6 +417,26 @@ CREATE POLICY "service_role_only_inquiries"
   ON public.inquiries FOR ALL TO service_role USING (true) WITH CHECK (true);
 CREATE POLICY "service_role_only_announcements"
   ON public.announcements FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "service_role_only_audit_logs"
+  ON public.audit_logs FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "service_role_only_tournaments"
+  ON public.tournaments FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "service_role_only_tournament_categories"
+  ON public.tournament_categories FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "service_role_only_expenses"
+  ON public.expenses FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "service_role_only_finance_income"
+  ON public.finance_income FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "service_role_only_refunds"
+  ON public.refunds FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "service_role_only_site_settings"
+  ON public.site_settings FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "service_role_only_email_campaigns"
+  ON public.email_campaigns FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "service_role_only_tournament_results"
+  ON public.tournament_results FOR ALL TO service_role USING (true) WITH CHECK (true);
+CREATE POLICY "service_role_only_email_otps"
+  ON public.email_otps FOR ALL TO service_role USING (true) WITH CHECK (true);
 
 -- Explicit Indexes (including all Foreign Key columns & lookup keys)
 CREATE INDEX IF NOT EXISTS idx_users_ckc_player_id ON public.users (ckc_player_id);
@@ -204,3 +452,25 @@ CREATE INDEX IF NOT EXISTS idx_academy_waitlist_user_id ON public.academy_waitli
 CREATE INDEX IF NOT EXISTS idx_inquiries_created_at ON public.inquiries (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_announcements_created_by ON public.announcements (created_by);
 CREATE INDEX IF NOT EXISTS idx_announcements_created_at ON public.announcements (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON public.audit_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_user_id ON public.audit_logs (actor_user_id);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON public.audit_logs (entity_type, entity_id);
+CREATE INDEX IF NOT EXISTS idx_tournaments_status ON public.tournaments (status, is_published, is_archived);
+CREATE INDEX IF NOT EXISTS idx_tournaments_created_by ON public.tournaments (created_by);
+CREATE INDEX IF NOT EXISTS idx_tournament_categories_tid ON public.tournament_categories (tournament_id, sort_order);
+CREATE INDEX IF NOT EXISTS idx_expenses_tournament_id ON public.expenses (tournament_id);
+CREATE INDEX IF NOT EXISTS idx_expenses_created_by ON public.expenses (created_by);
+CREATE INDEX IF NOT EXISTS idx_finance_income_tournament_id ON public.finance_income (tournament_id);
+CREATE INDEX IF NOT EXISTS idx_finance_income_created_by ON public.finance_income (created_by);
+CREATE INDEX IF NOT EXISTS idx_refunds_registration_id ON public.refunds (registration_id);
+CREATE INDEX IF NOT EXISTS idx_refunds_ledger_id ON public.refunds (ledger_id);
+CREATE INDEX IF NOT EXISTS idx_refunds_processed_by ON public.refunds (processed_by);
+CREATE INDEX IF NOT EXISTS idx_site_settings_updated_by ON public.site_settings (updated_by);
+CREATE INDEX IF NOT EXISTS idx_site_settings_published_by ON public.site_settings (published_by);
+CREATE INDEX IF NOT EXISTS idx_email_campaigns_tournament_id ON public.email_campaigns (tournament_id);
+CREATE INDEX IF NOT EXISTS idx_email_campaigns_sent_by ON public.email_campaigns (sent_by);
+CREATE INDEX IF NOT EXISTS idx_email_campaigns_created_at ON public.email_campaigns (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_tournament_results_tid_cat ON public.tournament_results (tournament_id, category_key, rank_position);
+CREATE INDEX IF NOT EXISTS idx_tournament_results_reg_id ON public.tournament_results (registration_id);
+CREATE INDEX IF NOT EXISTS idx_tournament_results_created_by ON public.tournament_results (created_by);
+CREATE INDEX IF NOT EXISTS idx_email_otps_lookup ON public.email_otps (email, purpose, created_at DESC);

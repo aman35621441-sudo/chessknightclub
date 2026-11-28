@@ -8,7 +8,13 @@ import {
   ShieldCheck,
   Trophy,
 } from 'lucide-react';
+import { DEFAULT_SITE_CMS_CONFIG } from '../data/cmsDefaults';
 import { PHASE_2_MODULES } from '../data/clubData';
+import type { SiteCmsConfig } from '../types/ckc';
+
+interface AboutSectionProps {
+  siteConfig?: SiteCmsConfig;
+}
 
 const BLOB_CARDS = [
   {
@@ -41,7 +47,9 @@ const FOUR_PILLARS = [
   { icon: ShieldCheck, label: 'Transparent Rules' },
 ];
 
-export const AboutSection: React.FC = () => {
+export const AboutSection: React.FC<AboutSectionProps> = ({
+  siteConfig = DEFAULT_SITE_CMS_CONFIG,
+}) => {
   return (
     <div id="about">
       {/* 1. Transparent Frosted Glass Showcase Band */}
@@ -86,19 +94,16 @@ export const AboutSection: React.FC = () => {
               {/* Right Editorial Story & Architecture */}
               <div className="text-white lg:col-span-7">
                 <p className="font-mono-id text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-400">
-                  About Us
+                  {siteConfig.about.eyebrow}
                 </p>
                 <h2 className="mt-1 font-display text-3xl font-bold tracking-tight text-white sm:text-4xl">
-                  Chess Knight Club
+                  {siteConfig.about.title}
                 </h2>
                 <p className="mt-4 text-sm leading-relaxed text-zinc-200 sm:text-base">
-                  Chess Knight Club (CKC) is dedicated to organizing fair, clearly
-                  documented chess competitions, beginner coaching pathways, and
-                  institutional collaborations across India.
+                  {siteConfig.about.leadParagraph}
                 </p>
                 <p className="mt-3 text-xs leading-relaxed text-zinc-400 sm:text-sm">
-                  Every tournament fee, prize breakdown, and registration workflow is
-                  backed by transparent rules and modular architecture:
+                  {siteConfig.about.secondaryParagraph}
                 </p>
 
                 <div className="mt-5 grid gap-2.5 sm:grid-cols-2">
@@ -120,7 +125,7 @@ export const AboutSection: React.FC = () => {
                     href="#tournaments"
                     className="inline-flex items-center justify-center rounded-full border border-white/25 bg-white/[0.08] px-6 py-2.5 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-white hover:text-black"
                   >
-                    View Mind Masters S2
+                    {siteConfig.about.ctaLabel}
                   </a>
                 </div>
               </div>

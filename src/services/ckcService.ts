@@ -1,20 +1,37 @@
 import { CLUB_INFO } from '../data/clubData';
 import {
+  AdminCmsStateResponse,
+  AdminEmailCenterResponse,
+  AdminFinanceOverviewResponse,
   AdminInquiryRow,
   AdminOverviewResponse,
   AdminRegistrationRow,
+  AdminSettingsResponse,
   AdminWaitlistRow,
   AnnouncementCategory,
   AnnouncementItem,
+  AuditLogRow,
   AuthSession,
+  ClubSettingsConfig,
   ContactInquiryPayload,
+  EmailTargetGroup,
+  EmailTemplateKey,
+  ExpenseRecord,
+  FinanceIncomeRecord,
+  ManagedTournament,
+  ManagedTournamentCategory,
   PanelPermission,
   PaymentGatewayId,
+  PlayerHistoryResponse,
   PlayerProfile,
   PlayerVerificationResponse,
   RegisterAccountPayload,
-  TournamentCategory,
+  RegistrationStatus,
+  SiteCmsConfig,
   TournamentInterestDraft,
+  TournamentResultRecord,
+  TournamentSponsorItem,
+  TournamentStatus,
   UserRole,
 } from '../types/ckc';
 
@@ -125,6 +142,59 @@ export const ckcService = {
     return session;
   },
 
+  sendRegistrationOtp(email: string): Promise<{
+    ok: boolean;
+    resendCooldownSeconds: number;
+    mailStatus: string;
+  }> {
+    return apiRequest('/api/auth/register/send-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  verifyRegistrationOtp(params: {
+    email: string;
+    otp: string;
+  }): Promise<{ verified: boolean; verificationToken: string }> {
+    return apiRequest('/api/auth/register/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+  },
+
+  sendPasswordResetOtp(email: string): Promise<{
+    ok: boolean;
+    resendCooldownSeconds: number;
+    mailStatus: string;
+  }> {
+    return apiRequest('/api/auth/forgot-password/send-otp', {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  verifyPasswordResetOtp(params: {
+    email: string;
+    otp: string;
+  }): Promise<{ verified: boolean; resetToken: string }> {
+    return apiRequest('/api/auth/forgot-password/verify-otp', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+  },
+
+  resetPasswordWithOtp(params: {
+    email: string;
+    resetToken: string;
+    newPassword: string;
+  }): Promise<{ ok: boolean }> {
+    return apiRequest('/api/auth/forgot-password/reset', {
+      method: 'POST',
+      body: JSON.stringify(params),
+    });
+  },
+
   async loginAccount(params: {
     identifier: string;
     password: string;
@@ -161,7 +231,8 @@ export const ckcService = {
   },
 
   async createTournamentRegistration(params: {
-    categoryId: TournamentCategory['id'];
+    tournamentId?: string;
+    categoryId: string;
     playerName: string;
     email: string;
     phone: string;
@@ -177,6 +248,25 @@ export const ckcService = {
       }
     );
     return data.registration;
+  },
+
+  async getPublicTournaments(): Promise<ManagedTournament[]> {
+    const data = await apiRequest<{ tournaments: ManagedTournament[] }>(
+      '/api/tournaments'
+    );
+    return data.tournaments;
+  },
+
+  async getPublicSiteConfig(): Promise<SiteCmsConfig> {
+    const data = await apiRequest<{ config: SiteCmsConfig }>('/api/site-config');
+    return data.config;
+  },
+
+  async getPublicTournamentResults(tournamentId: string): Promise<TournamentResultRecord[]> {
+    const data = await apiRequest<{ results: TournamentResultRecord[] }>(
+      `/api/tournaments/${encodeURIComponent(tournamentId)}/results`
+    );
+    return data.results;
   },
 
   async submitInquiry(
@@ -220,6 +310,7 @@ export const ckcService = {
       district?: string;
       state?: string;
       address?: string;
+      playerPhotoDataUrl?: string;
     }): Promise<PlayerProfile> {
       const data = await apiRequest<{ player: PlayerProfile }>('/api/admin/players', {
         method: 'POST',
@@ -242,6 +333,7 @@ export const ckcService = {
         phone: string;
         playerIdStatus: 'verified' | 'pending_verification';
         isActive: boolean;
+        adminNotes: string;
       }>
     ): Promise<PlayerProfile> {
       const data = await apiRequest<{ player: PlayerProfile }>(
@@ -252,6 +344,12 @@ export const ckcService = {
         }
       );
       return data.player;
+    },
+
+    getPlayerHistory(userId: string): Promise<PlayerHistoryResponse> {
+      return apiRequest<PlayerHistoryResponse>(
+        `/api/admin/players/${encodeURIComponent(userId)}/history`
+      );
     },
 
     getUploadUrl(userId: string, kind: 'player_photo' | 'aadhaar_photo'): string {
@@ -267,7 +365,8 @@ export const ckcService = {
     },
 
     createRegistration(params: {
-      categoryId: TournamentCategory['id'];
+      tournamentId?: string;
+      categoryId: string;
       playerName: string;
       email: string;
       phone: string;
@@ -278,6 +377,26 @@ export const ckcService = {
       return apiRequest('/api/admin/registrations', {
         method: 'POST',
         body: JSON.stringify(params),
+      });
+    },
+
+    updateRegistration(
+      id: string,
+      updates: Partial<{
+        playerName: string;
+        email: string;
+        phone: string;
+        city: string;
+        registrationStatus: RegistrationStatus;
+        paymentStatus: 'pending_payment' | 'paid_verified' | 'cancelled';
+        attendanceStatus: 'pending' | 'present' | 'absent';
+        isWaitlisted: boolean;
+        adminNotes: string;
+      }>
+    ): Promise<{ ok: boolean }> {
+      return apiRequest(`/api/admin/registrations/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(updates),
       });
     },
 
@@ -381,6 +500,9 @@ export const ckcService = {
       role: Exclude<UserRole, 'player'>;
       panelPermissions: PanelPermission[];
       phone?: string;
+      department?: string;
+      designation?: string;
+      adminNotes?: string;
     }): Promise<PlayerProfile> {
       const data = await apiRequest<{ member: PlayerProfile }>('/api/admin/team', {
         method: 'POST',
@@ -392,10 +514,15 @@ export const ckcService = {
     async updateTeamMember(
       id: string,
       updates: Partial<{
+        fullName: string;
+        phone: string;
+        adminNotes: string;
         role: UserRole;
         panelPermissions: PanelPermission[];
         isActive: boolean;
         newPassword: string;
+        department: string;
+        designation: string;
       }>
     ): Promise<PlayerProfile> {
       const data = await apiRequest<{ member: PlayerProfile }>(
@@ -406,6 +533,426 @@ export const ckcService = {
         }
       );
       return data.member;
+    },
+
+    revokeTeamMember(id: string): Promise<{ ok: boolean; member: PlayerProfile | null }> {
+      return apiRequest(`/api/admin/team/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+    },
+
+    getTeamMemberActivity(id: string): Promise<{ member: PlayerProfile; logs: AuditLogRow[] }> {
+      return apiRequest(`/api/admin/team/${encodeURIComponent(id)}/activity`);
+    },
+
+    async getAuditLogs(limit = 100): Promise<AuditLogRow[]> {
+      const data = await apiRequest<{ logs: AuditLogRow[] }>(
+        `/api/admin/audit-logs?limit=${encodeURIComponent(String(limit))}`
+      );
+      return data.logs;
+    },
+
+    async getTournaments(): Promise<ManagedTournament[]> {
+      const data = await apiRequest<{ tournaments: ManagedTournament[] }>(
+        '/api/admin/tournaments'
+      );
+      return data.tournaments;
+    },
+
+    async createTournament(payload: {
+      title: string;
+      seasonLabel?: string;
+      description: string;
+      organizer?: string;
+      contactEmail?: string;
+      contactPhone?: string;
+      posterDataUrl?: string;
+      galleryDataUrls?: string[];
+      startDateLabel: string;
+      startDateIso: string;
+      registrationOpenAt?: string;
+      registrationCloseAt?: string;
+      venue: string;
+      formatSummary: string;
+      timeControl: string;
+      rounds: string;
+      rulesText?: string;
+      eligibilityText?: string;
+      capacity?: number | null;
+      defaultFeeInr: number;
+      prizePoolInr: number;
+      prizeSummaryNote?: string;
+      sponsors?: TournamentSponsorItem[];
+      status: TournamentStatus;
+      isPublished: boolean;
+      isFeatured: boolean;
+      categories?: Array<{
+        categoryKey: string;
+        name: string;
+        dayLabel: string;
+        entryFeeInr: number;
+        maxSeats?: number | null;
+        firstPrizeInr?: number;
+        secondPrizeInr?: number;
+        thirdPrizeInr?: number;
+      }>;
+    }): Promise<ManagedTournament> {
+      const data = await apiRequest<{ tournament: ManagedTournament }>(
+        '/api/admin/tournaments',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+      return data.tournament;
+    },
+
+    async updateTournament(
+      id: string,
+      updates: Partial<{
+        title: string;
+        seasonLabel: string;
+        description: string;
+        organizer: string;
+        contactEmail: string;
+        contactPhone: string;
+        posterDataUrl: string;
+        galleryAddDataUrl: string;
+        clearGallery: boolean;
+        startDateLabel: string;
+        startDateIso: string;
+        registrationOpenAt: string;
+        registrationCloseAt: string;
+        venue: string;
+        formatSummary: string;
+        timeControl: string;
+        rounds: string;
+        rulesText: string;
+        eligibilityText: string;
+        capacity: number | null;
+        defaultFeeInr: number;
+        prizePoolInr: number;
+        prizeSummaryNote: string;
+        sponsors: TournamentSponsorItem[];
+        status: TournamentStatus;
+        isPublished: boolean;
+        isFeatured: boolean;
+        isArchived: boolean;
+      }>
+    ): Promise<ManagedTournament> {
+      const data = await apiRequest<{ tournament: ManagedTournament }>(
+        `/api/admin/tournaments/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(updates),
+        }
+      );
+      return data.tournament;
+    },
+
+    async deleteTournament(id: string): Promise<{ ok: boolean }> {
+      return apiRequest(`/api/admin/tournaments/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+    },
+
+    async addTournamentCategory(
+      tournamentId: string,
+      payload: {
+        categoryKey: string;
+        name: string;
+        dayLabel: string;
+        eventDate?: string;
+        scheduleText?: string;
+        registrationDeadline?: string;
+        entryFeeInr: number;
+        maxSeats?: number | null;
+        minAge?: number | null;
+        maxAge?: number | null;
+        eligibilityNote: string;
+        firstPrizeInr: number;
+        secondPrizeInr: number;
+        thirdPrizeInr: number;
+        meritRecognition?: string;
+      }
+    ): Promise<ManagedTournamentCategory> {
+      const data = await apiRequest<{ category: ManagedTournamentCategory }>(
+        `/api/admin/tournaments/${encodeURIComponent(tournamentId)}/categories`,
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+      return data.category;
+    },
+
+    async updateTournamentCategory(
+      tournamentId: string,
+      categoryId: string,
+      updates: Partial<{
+        name: string;
+        dayLabel: string;
+        eventDate: string | null;
+        scheduleText: string | null;
+        registrationDeadline: string | null;
+        entryFeeInr: number;
+        maxSeats: number | null;
+        minAge: number | null;
+        maxAge: number | null;
+        eligibilityNote: string;
+        firstPrizeInr: number;
+        secondPrizeInr: number;
+        thirdPrizeInr: number;
+        categoryPrizePoolInr: number;
+        meritRecognition: string;
+        isEnabled: boolean;
+        registrationOpen: boolean;
+      }>
+    ): Promise<ManagedTournamentCategory> {
+      const data = await apiRequest<{ category: ManagedTournamentCategory }>(
+        `/api/admin/tournaments/${encodeURIComponent(tournamentId)}/categories/${encodeURIComponent(categoryId)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(updates),
+        }
+      );
+      return data.category;
+    },
+
+    async updateRegistrationAttendance(
+      regId: string,
+      updates: {
+        attendanceStatus?: 'pending' | 'present' | 'absent';
+        isWaitlisted?: boolean;
+      }
+    ): Promise<{ ok: boolean }> {
+      return apiRequest(
+        `/api/admin/registrations/${encodeURIComponent(regId)}/attendance`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(updates),
+        }
+      );
+    },
+
+    getFinanceOverview(): Promise<AdminFinanceOverviewResponse> {
+      return apiRequest<AdminFinanceOverviewResponse>('/api/admin/finance');
+    },
+
+    async createExpense(payload: {
+      tournamentId?: string | null;
+      category: string;
+      amountInr: number;
+      expenseDate: string;
+      description: string;
+      vendor?: string;
+      paymentMethod: string;
+      paymentStatus: 'paid' | 'unpaid';
+      receiptDataUrl?: string;
+    }): Promise<ExpenseRecord> {
+      const data = await apiRequest<{ expense: ExpenseRecord }>(
+        '/api/admin/finance/expenses',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+      return data.expense;
+    },
+
+    async updateExpense(
+      id: string,
+      updates: Partial<{
+        tournamentId: string | null;
+        category: string;
+        amountInr: number;
+        expenseDate: string;
+        description: string;
+        vendor: string;
+        paymentMethod: string;
+        paymentStatus: 'paid' | 'unpaid';
+        isArchived: boolean;
+        receiptDataUrl: string;
+      }>
+    ): Promise<ExpenseRecord> {
+      const data = await apiRequest<{ expense: ExpenseRecord }>(
+        `/api/admin/finance/expenses/${encodeURIComponent(id)}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify(updates),
+        }
+      );
+      return data.expense;
+    },
+
+    deleteExpense(id: string): Promise<{ ok: boolean }> {
+      return apiRequest(`/api/admin/finance/expenses/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+    },
+
+    async createFinanceIncome(payload: {
+      tournamentId?: string | null;
+      sourceType: 'sponsorship' | 'academy' | 'other';
+      payerName: string;
+      amountInr: number;
+      incomeDate: string;
+      referenceNote?: string;
+      paymentMethod: string;
+      status: 'received' | 'pending';
+    }): Promise<FinanceIncomeRecord> {
+      const data = await apiRequest<{ income: FinanceIncomeRecord }>(
+        '/api/admin/finance/income',
+        {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        }
+      );
+      return data.income;
+    },
+
+    createRefund(payload: {
+      registrationId: string;
+      ledgerId?: string;
+      amountInr: number;
+      reason: string;
+    }): Promise<{ ok: boolean }> {
+      return apiRequest('/api/admin/finance/refunds', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    getReceiptUrl(receiptPath: string): string {
+      const filename = receiptPath.split('/').pop() ?? '';
+      const token = ckcService.getSession()?.token ?? '';
+      return `/api/admin/finance/receipts/${encodeURIComponent(filename)}?token=${encodeURIComponent(token)}`;
+    },
+
+    // Phase 6: Website Control Center (CMS) & Email Center
+    getCmsState(): Promise<AdminCmsStateResponse> {
+      return apiRequest('/api/admin/cms');
+    },
+
+    saveCmsDraft(payload: {
+      draft: SiteCmsConfig;
+      heroBannerDataUrl?: string;
+    }): Promise<AdminCmsStateResponse> {
+      return apiRequest('/api/admin/cms/draft', {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    publishCmsSite(): Promise<AdminCmsStateResponse> {
+      return apiRequest('/api/admin/cms/publish', {
+        method: 'POST',
+      });
+    },
+
+    discardCmsDraft(): Promise<AdminCmsStateResponse> {
+      return apiRequest('/api/admin/cms/discard', {
+        method: 'POST',
+      });
+    },
+
+    getEmailCenter(): Promise<AdminEmailCenterResponse> {
+      return apiRequest('/api/admin/emails');
+    },
+
+    verifySmtpConnection(): Promise<{
+      configured: boolean;
+      verified: boolean;
+      host: string;
+      port: number;
+      user: string;
+      error?: string;
+    }> {
+      return apiRequest('/api/admin/emails/verify-smtp', {
+        method: 'POST',
+      });
+    },
+
+    sendEmailCampaign(payload: {
+      templateKey: EmailTemplateKey;
+      targetGroup: EmailTargetGroup;
+      tournamentId?: string;
+      singleEmail?: string;
+      subject: string;
+      bodyText: string;
+      confirmRecipientCount: number;
+    }): Promise<{ campaign: AdminEmailCenterResponse['campaigns'][number] }> {
+      return apiRequest('/api/admin/emails/send', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    // Phase 8: Results, Top-10 Certificates & Club Settings
+    async getTournamentResults(tournamentId?: string): Promise<TournamentResultRecord[]> {
+      const qs = tournamentId
+        ? `?tournamentId=${encodeURIComponent(tournamentId)}`
+        : '';
+      const data = await apiRequest<{ results: TournamentResultRecord[] }>(
+        `/api/admin/results${qs}`
+      );
+      return data.results;
+    },
+
+    async upsertTournamentResult(payload: {
+      tournamentId: string;
+      categoryKey: string;
+      registrationId?: string | null;
+      ckcPlayerId?: string | null;
+      playerName: string;
+      rankPosition: number;
+      scorePoints?: string;
+      cashPrizeInr?: number;
+      awardTitle?: string;
+      notes?: string;
+    }): Promise<{ result: TournamentResultRecord }> {
+      return apiRequest('/api/admin/results', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    publishCategoryResults(payload: {
+      tournamentId: string;
+      categoryKey: string;
+      isPublished: boolean;
+    }): Promise<{ ok: boolean; count: number }> {
+      return apiRequest('/api/admin/results/publish', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    deleteTournamentResult(id: string): Promise<{ ok: boolean }> {
+      return apiRequest(`/api/admin/results/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+    },
+
+    getAdminSettings(): Promise<AdminSettingsResponse> {
+      return apiRequest('/api/admin/settings');
+    },
+
+    saveAdminSettings(settings: ClubSettingsConfig): Promise<AdminSettingsResponse> {
+      return apiRequest('/api/admin/settings', {
+        method: 'PATCH',
+        body: JSON.stringify({ settings }),
+      });
+    },
+
+    changeMyPassword(payload: {
+      currentPassword: string;
+      newPassword: string;
+    }): Promise<{ ok: boolean }> {
+      return apiRequest('/api/admin/settings/change-password', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
     },
   },
 };

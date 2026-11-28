@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, BadgeCheck, Calendar, GraduationCap } from 'lucide-react';
+import { DEFAULT_SITE_CMS_CONFIG } from '../data/cmsDefaults';
 import { CLUB_INFO, MIND_MASTERS_SEASON_2 } from '../data/clubData';
-import { AuthSession } from '../types/ckc';
+import { AuthSession, SiteCmsConfig, TournamentDetails } from '../types/ckc';
 import { CkcLogo } from './Logo';
 
 interface HeroSectionProps {
   session: AuthSession | null;
-  onOpenTournamentRegister: (categoryId?: 'u19' | 'u15' | 'u13' | 'open') => void;
+  featuredTournament?: TournamentDetails;
+  siteConfig?: SiteCmsConfig;
+  onOpenTournamentRegister: (categoryId?: string, tournamentId?: string) => void;
   onOpenAuth: (mode: 'signin' | 'register') => void;
 }
 
@@ -25,19 +28,22 @@ function getCountdownToEvent(targetIso: string) {
 
 export const HeroSection: React.FC<HeroSectionProps> = ({
   session,
+  featuredTournament = MIND_MASTERS_SEASON_2,
+  siteConfig = DEFAULT_SITE_CMS_CONFIG,
   onOpenTournamentRegister,
   onOpenAuth,
 }) => {
   const [countdown, setCountdown] = useState(() =>
-    getCountdownToEvent(MIND_MASTERS_SEASON_2.startDateIso)
+    getCountdownToEvent(featuredTournament.startDateIso)
   );
 
   useEffect(() => {
+    setCountdown(getCountdownToEvent(featuredTournament.startDateIso));
     const timer = window.setInterval(() => {
-      setCountdown(getCountdownToEvent(MIND_MASTERS_SEASON_2.startDateIso));
+      setCountdown(getCountdownToEvent(featuredTournament.startDateIso));
     }, 60000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [featuredTournament.startDateIso]);
 
   return (
     <section id="home" className="relative bg-transparent">
@@ -47,19 +53,18 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           {/* Left Hero Copy */}
           <div className="max-w-xl">
             <div className="liquid-glass-subtle inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 font-mono-id text-[11px] font-semibold uppercase tracking-[0.2em] text-zinc-200">
-              <span>♔ Chess Knight Club • chessknightclub.in</span>
+              <span>{siteConfig.hero.badgeText}</span>
             </div>
 
             <h1 className="mt-5 font-display text-3xl font-bold leading-[1.12] tracking-tight text-white sm:text-5xl lg:text-[3.4rem]">
-              Welcome to{' '}
+              {siteConfig.hero.headlinePrefix}{' '}
               <span className="bg-gradient-to-r from-white via-zinc-300 to-zinc-500 bg-clip-text text-transparent">
-                Chess Knight Club
+                {siteConfig.hero.headlineHighlight}
               </span>{' '}
-              where every move builds mastery
+              {siteConfig.hero.headlineSuffix}
             </h1>
             <p className="mt-4 max-w-lg text-sm leading-relaxed text-zinc-300 sm:text-base">
-              We build structured over-the-board tournaments, beginner online coaching
-              concepts, and permanent CKC Player IDs with complete transparency.
+              {siteConfig.hero.subtitle}
             </p>
 
             <div className="mt-7 flex flex-wrap items-center gap-3.5">
@@ -68,14 +73,14 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 onClick={() => onOpenTournamentRegister('open')}
                 className="inline-flex items-center gap-2 rounded-xl bg-white px-6 py-3.5 text-xs font-bold uppercase tracking-wider text-black shadow-[0_10px_34px_rgba(255,255,255,0.18)] transition-opacity hover:opacity-90"
               >
-                Register Now
+                {siteConfig.hero.primaryCtaLabel}
                 <ArrowRight className="h-3.5 w-3.5" />
               </button>
               <a
                 href="#tournaments"
                 className="liquid-glass-subtle inline-flex items-center gap-2 rounded-xl px-5 py-3.5 text-xs font-semibold uppercase tracking-wider text-white transition-colors hover:border-white/40 hover:bg-white/10"
               >
-                Explore Tournaments
+                {siteConfig.hero.secondaryCtaLabel}
               </a>
             </div>
           </div>
@@ -85,18 +90,23 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             <div className="liquid-glass overflow-hidden rounded-3xl p-5">
               <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-black/50">
                 <img
-                  src="/images/hero-chessboard.jpg"
+                  src={siteConfig.hero.bannerImageUrl || '/images/hero-chessboard.jpg'}
                   alt="Monochrome luxury wooden chessboard in studio light"
                   className="aspect-[16/9] w-full object-cover grayscale contrast-125 brightness-90"
                 />
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
                 <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-xs">
                   <span className="font-display font-bold text-white">
-                    Mind Masters Open • S2
+                    {featuredTournament.title}
+                    {featuredTournament.seasonLabel
+                      ? ` • ${featuredTournament.seasonLabel}`
+                      : ''}
                   </span>
-                  <span className="font-mono-id rounded-md border border-white/20 bg-black/60 px-2.5 py-1 text-[11px] text-white backdrop-blur-md">
-                    {countdown.days}d {countdown.hours}h {countdown.mins}m
-                  </span>
+                  {siteConfig.hero.showCountdown && (
+                    <span className="font-mono-id rounded-md border border-white/20 bg-black/60 px-2.5 py-1 text-[11px] text-white backdrop-blur-md">
+                      {countdown.days}d {countdown.hours}h {countdown.mins}m
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -105,10 +115,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   <CkcLogo size="md" />
                   <div>
                     <p className="font-display text-sm font-bold text-white">
-                      Chess Knight Club
+                      {siteConfig.branding.clubName}
                     </p>
                     <p className="font-mono-id text-[10px] uppercase tracking-wider text-zinc-400">
-                      Official ID &amp; Season 2
+                      {siteConfig.branding.tagline}
                     </p>
                   </div>
                 </div>
@@ -166,11 +176,12 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
             <div className="flex items-center gap-3">
               <Calendar className="h-4 w-4 shrink-0 text-white" />
               <span className="font-display text-xs font-semibold text-white sm:text-sm">
-                Mind Masters S2 • 3 Jan 2027
+                {featuredTournament.seasonLabel || featuredTournament.title} •{' '}
+                {featuredTournament.startDateLabel}
               </span>
             </div>
             <span className="font-mono-id text-[11px] font-semibold text-zinc-300">
-              ₹16,000*
+              ₹{featuredTournament.publishedTotalPrizeSummaryInr.toLocaleString('en-IN')}*
             </span>
           </a>
 

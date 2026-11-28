@@ -1,11 +1,25 @@
-export type UserRole = 'player' | 'admin' | 'finance' | 'marketing' | 'coach';
+export type UserRole =
+  | 'player'
+  | 'admin'
+  | 'finance'
+  | 'marketing'
+  | 'tournament_manager'
+  | 'coach'
+  | 'custom';
 
 export type PanelPermission =
   | 'players'
+  | 'tournaments'
   | 'registrations'
+  | 'finance'
   | 'inquiries'
   | 'academy'
   | 'announcements'
+  | 'cms'
+  | 'certificates'
+  | 'reports'
+  | 'settings'
+  | 'audit_logs'
   | 'team';
 
 export type PlayerIdStatus = 'preview' | 'pending_verification' | 'verified';
@@ -36,6 +50,9 @@ export interface PlayerProfile {
   role: UserRole;
   panelPermissions?: PanelPermission[];
   isActive?: boolean;
+  department?: string;
+  designation?: string;
+  adminNotes?: string;
   /** Official permanent IDs generated server-side (`CKC-YYYY-NNNNNN`). */
   ckcPlayerId: string;
   playerIdStatus: PlayerIdStatus;
@@ -58,6 +75,7 @@ export interface RegisterAccountPayload {
   phone: string;
   password: string;
   agreedToClubTerms: boolean;
+  emailVerificationToken?: string;
 }
 
 export interface AuthSession {
@@ -81,8 +99,97 @@ export interface PrizeTier {
   highlighted?: boolean;
 }
 
+export type TournamentStatus =
+  | 'draft'
+  | 'upcoming'
+  | 'registration_open'
+  | 'registration_closed'
+  | 'full'
+  | 'ongoing'
+  | 'completed'
+  | 'cancelled'
+  | 'postponed';
+
+export interface TournamentSponsorItem {
+  name: string;
+  tier?: string;
+  note?: string;
+}
+
+export interface ManagedTournamentCategory {
+  id: string;
+  tournamentId: string;
+  categoryKey: string;
+  name: string;
+  dayLabel: string;
+  eventDate?: string;
+  scheduleText?: string;
+  registrationDeadline?: string;
+  entryFeeInr: number;
+  maxSeats?: number | null;
+  minAge?: number | null;
+  maxAge?: number | null;
+  eligibilityNote: string;
+  categoryPrizePoolInr: number;
+  firstPrizeInr: number;
+  secondPrizeInr: number;
+  thirdPrizeInr: number;
+  meritRecognition: string;
+  isEnabled: boolean;
+  registrationOpen: boolean;
+  sortOrder: number;
+  updatedAtIso: string;
+  stats?: {
+    totalCount: number;
+    paidCount: number;
+    pendingCount: number;
+    waitlistCount: number;
+    collectedInr: number;
+  };
+}
+
+export interface ManagedTournament {
+  id: string;
+  slug?: string;
+  title: string;
+  seasonLabel?: string;
+  description: string;
+  organizer: string;
+  contactEmail?: string;
+  contactPhone?: string;
+  posterUrl?: string;
+  galleryUrls: string[];
+  startDateLabel: string;
+  startDateIso: string;
+  registrationOpenAt?: string;
+  registrationCloseAt?: string;
+  venue: string;
+  formatSummary: string;
+  timeControl: string;
+  rounds: string;
+  rulesText?: string;
+  eligibilityText?: string;
+  capacity?: number | null;
+  defaultFeeInr: number;
+  prizePoolInr: number;
+  prizeSummaryNote?: string;
+  sponsors: TournamentSponsorItem[];
+  status: TournamentStatus;
+  isPublished: boolean;
+  isFeatured: boolean;
+  isArchived: boolean;
+  createdAtIso: string;
+  updatedAtIso: string;
+  categories: ManagedTournamentCategory[];
+  stats?: {
+    totalRegistrations: number;
+    paidRegistrations: number;
+    collectedRevenueInr: number;
+  };
+}
+
 export interface TournamentCategory {
-  id: 'u19' | 'u15' | 'u13' | 'open';
+  id: string;
   dayLabel: string;
   name: string;
   eligibilityNote: string;
@@ -90,6 +197,14 @@ export interface TournamentCategory {
   categoryPrizePoolInr: number;
   top3Prizes: PrizeTier[];
   meritRecognition: string;
+  eventDate?: string;
+  scheduleText?: string;
+  registrationDeadline?: string;
+  maxSeats?: number | null;
+  minAge?: number | null;
+  maxAge?: number | null;
+  registrationOpen?: boolean;
+  registeredCount?: number;
 }
 
 export interface TournamentDetails {
@@ -206,10 +321,18 @@ export interface PolicyDocument {
   }[];
 }
 
+export type RegistrationStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'cancelled'
+  | 'waitlisted';
+
 export interface AdminRegistrationRow {
   id: string;
   user_id: string | null;
   ckc_player_id: string | null;
+  tournament_id?: string;
   category_id: string;
   category_name: string;
   entry_fee_inr: number;
@@ -219,9 +342,20 @@ export interface AdminRegistrationRow {
   city: string;
   preferred_gateway: string;
   order_id: string | null;
-  payment_status: 'pending_payment' | 'paid_verified' | 'cancelled';
+  payment_status: 'pending_payment' | 'paid_verified' | 'cancelled' | 'refunded';
   verification_mode: string;
+  attendance_status?: 'pending' | 'present' | 'absent';
+  is_waitlisted?: boolean | number;
+  registration_status?: RegistrationStatus;
+  admin_notes?: string | null;
   created_at: string;
+}
+
+export interface PlayerHistoryResponse {
+  playerId: string;
+  registrations: AdminRegistrationRow[];
+  transactions: TransactionSummaryRow[];
+  waitlist: AdminWaitlistRow[];
 }
 
 export interface AdminInquiryRow {
@@ -250,18 +384,349 @@ export interface AdminWaitlistRow {
   created_at: string;
 }
 
+export interface AuditLogRow {
+  id: string;
+  actor_user_id: string | null;
+  actor_username: string | null;
+  actor_name: string;
+  actor_role: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  summary: string;
+  previous_value: Record<string, unknown> | string | null;
+  new_value: Record<string, unknown> | string | null;
+  ip_address: string | null;
+  created_at: string;
+}
+
+export interface TransactionSummaryRow {
+  id: string;
+  registration_id: string;
+  tournament_id?: string;
+  player_name: string;
+  player_email?: string;
+  category_name: string;
+  gateway: string;
+  order_id: string;
+  payment_id: string | null;
+  amount_inr: number;
+  status: string;
+  refund_status?: string | null;
+  verified_by_server: boolean | number;
+  created_at: string;
+}
+
+export interface ExpenseRecord {
+  id: string;
+  tournament_id: string | null;
+  category: string;
+  amount_inr: number;
+  expense_date: string;
+  description: string;
+  vendor: string | null;
+  receipt_path: string | null;
+  payment_method: string;
+  payment_status: 'paid' | 'unpaid';
+  is_archived: boolean | number;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FinanceIncomeRecord {
+  id: string;
+  tournament_id: string | null;
+  source_type: 'sponsorship' | 'academy' | 'other';
+  payer_name: string;
+  amount_inr: number;
+  income_date: string;
+  reference_note: string | null;
+  payment_method: string;
+  status: 'received' | 'pending';
+  created_by: string | null;
+  created_at: string;
+}
+
+export interface RefundRecord {
+  id: string;
+  registration_id: string;
+  ledger_id: string | null;
+  tournament_id: string | null;
+  amount_inr: number;
+  reason: string;
+  status: 'initiated' | 'processed';
+  processed_by: string | null;
+  created_at: string;
+}
+
+export interface TournamentFinancialReport {
+  tournamentId: string;
+  title: string;
+  totalRegistrations: number;
+  paidRegistrations: number;
+  expectedRevenueInr: number;
+  actualRevenueInr: number;
+  sponsorshipInr: number;
+  expensesInr: number;
+  refundsInr: number;
+  prizeCommitmentsInr: number;
+  netProfitLossInr: number;
+  categories: {
+    categoryId: string;
+    name: string;
+    registrations: number;
+    paidRegistrations: number;
+    expectedInr: number;
+    actualInr: number;
+  }[];
+}
+
+export interface AdminFinanceOverviewResponse {
+  summary: {
+    totalIncomeInr: number;
+    tournamentRevenueInr: number;
+    academyRevenueInr: number;
+    sponsorshipIncomeInr: number;
+    otherIncomeInr: number;
+    totalExpensesInr: number;
+    paidExpensesInr: number;
+    unpaidExpensesInr: number;
+    pendingPaymentsInr: number;
+    refundsTotalInr: number;
+    netFinancialPositionInr: number;
+  };
+  transactions: TransactionSummaryRow[];
+  expenses: ExpenseRecord[];
+  incomes: FinanceIncomeRecord[];
+  refunds: RefundRecord[];
+  tournamentReports: TournamentFinancialReport[];
+}
+
+export interface DashboardChartPoint {
+  dateLabel: string;
+  registrations: number;
+  collectedInr: number;
+  pendingInr: number;
+}
+
+export interface CategoryBreakdownRow {
+  categoryId: string;
+  categoryName: string;
+  total: number;
+  confirmed: number;
+  pending: number;
+  collectedInr: number;
+  expectedInr: number;
+}
+
 export interface AdminOverviewResponse {
   viewerRole: UserRole;
   viewerPermissions: PanelPermission[];
   storageEngine: string;
   metrics: {
-    totalPlayers: number;
-    totalRegistrations: number;
-    verifiedRevenueInr: number;
+    totalRegisteredPlayers: number;
+    totalWebsiteUsers: number;
+    totalTournamentRegistrations: number;
+    confirmedRegistrations: number;
+    pendingRegistrations: number;
     pendingRevenueInr: number;
+    verifiedRevenueInr: number;
+    totalExpensesInr: number;
+    netBalanceInr: number;
+    upcomingTournamentsCount: number;
+    activeCoursesCount: number;
     totalInquiries: number;
     totalWaitlist: number;
+    /** Legacy aliases for smooth compatibility */
+    totalPlayers: number;
+    totalRegistrations: number;
   };
   recentRegistrations: AdminRegistrationRow[];
   recentInquiries: AdminInquiryRow[];
+  recentlyRegisteredPlayers: PlayerProfile[];
+  recentTransactions: TransactionSummaryRow[];
+  recentAdminActivity: AuditLogRow[];
+  registrationChart: DashboardChartPoint[];
+  categoryBreakdown: CategoryBreakdownRow[];
+}
+
+export interface SiteCmsFaqItem {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+export interface SiteCmsSponsorItem {
+  name: string;
+  tier: string;
+  note?: string;
+}
+
+export interface SiteCmsNavItem {
+  label: string;
+  href: string;
+  visible: boolean;
+}
+
+export interface SiteCmsConfig {
+  branding: {
+    clubName: string;
+    shortName: string;
+    tagline: string;
+    domain: string;
+    businessEmail: string;
+    supportEmail: string;
+    phone: string;
+  };
+  hero: {
+    badgeText: string;
+    headlinePrefix: string;
+    headlineHighlight: string;
+    headlineSuffix: string;
+    subtitle: string;
+    primaryCtaLabel: string;
+    secondaryCtaLabel: string;
+    bannerImageUrl: string;
+    showCountdown: boolean;
+  };
+  marquee: {
+    items: string[];
+  };
+  about: {
+    eyebrow: string;
+    title: string;
+    leadParagraph: string;
+    secondaryParagraph: string;
+    ctaLabel: string;
+  };
+  faqs: SiteCmsFaqItem[];
+  sponsors: SiteCmsSponsorItem[];
+  navigation: SiteCmsNavItem[];
+  footer: {
+    description: string;
+    copyrightText: string;
+  };
+  seo: {
+    metaTitle: string;
+    metaDescription: string;
+  };
+  sections: {
+    showAbout: boolean;
+    showTournaments: boolean;
+    showAcademy: boolean;
+    showPlayerId: boolean;
+    showAnnouncements: boolean;
+    showContact: boolean;
+    showFaqs: boolean;
+  };
+}
+
+export interface AdminCmsStateResponse {
+  draft: SiteCmsConfig;
+  published: SiteCmsConfig;
+  hasUnpublishedChanges: boolean;
+  updatedAtIso?: string;
+  publishedAtIso?: string;
+}
+
+export type EmailTemplateKey =
+  | 'welcome'
+  | 'registration'
+  | 'payment'
+  | 'schedule_change'
+  | 'winner_notice'
+  | 'custom';
+
+export type EmailTargetGroup =
+  | 'single'
+  | 'all_players'
+  | 'confirmed_players'
+  | 'pending_players'
+  | 'category_u19'
+  | 'category_u15'
+  | 'category_u13'
+  | 'category_open'
+  | 'waitlist';
+
+export interface EmailCampaignRecord {
+  id: string;
+  template_key: EmailTemplateKey;
+  target_group: EmailTargetGroup;
+  tournament_id: string | null;
+  subject: string;
+  body_text: string;
+  recipient_count: number;
+  sent_count: number;
+  failed_count: number;
+  delivery_status: 'sent' | 'partial' | 'stored_smtp_unconfigured' | 'failed';
+  recipient_sample: string[];
+  error_summary: string | null;
+  sent_by: string | null;
+  created_at: string;
+}
+
+export interface AdminEmailCenterResponse {
+  smtpStatus: {
+    configured: boolean;
+    host: string;
+    port: number;
+    user: string;
+  };
+  recipientCounts: Record<Exclude<EmailTargetGroup, 'single'>, number>;
+  templates: Array<{
+    key: EmailTemplateKey;
+    label: string;
+    subject: string;
+    bodyText: string;
+  }>;
+  campaigns: EmailCampaignRecord[];
+}
+
+export interface TournamentResultRecord {
+  id: string;
+  tournament_id: string;
+  category_key: string;
+  registration_id: string | null;
+  ckc_player_id: string | null;
+  player_name: string;
+  rank_position: number;
+  score_points: string | null;
+  cash_prize_inr: number;
+  award_title: string;
+  certificate_code: string;
+  is_published: boolean | number;
+  notes: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ClubSettingsConfig {
+  organizationName: string;
+  registrationCode: string;
+  allowPublicRegistrations: boolean;
+  requireKycForTournament: boolean;
+  maxRegistrationsPerEmail: number;
+  certificateSignatoryName: string;
+  certificateSignatoryTitle: string;
+  maintenanceMode: boolean;
+  maintenanceBannerText: string;
+}
+
+export interface AdminSettingsResponse {
+  settings: ClubSettingsConfig;
+  diagnostics: {
+    storageEngine: string;
+    hasExplicitJwtSecret: boolean;
+    nodeEnv: string;
+    smtpConfigured: boolean;
+    smtpUser: string;
+    gateways: {
+      razorpay: boolean;
+      cashfree: boolean;
+      phonepe: boolean;
+      payu: boolean;
+    };
+  };
 }

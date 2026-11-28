@@ -1,34 +1,28 @@
 import React, { useState } from 'react';
 import { Menu, X, UserCheck, LogOut, LayoutDashboard } from 'lucide-react';
 import { hasStaffPanelAccess } from '../services/ckcService';
+import { DEFAULT_SITE_CMS_CONFIG } from '../data/cmsDefaults';
 import { CkcLogo } from './Logo';
-import { AuthSession } from '../types/ckc';
+import { AuthSession, SiteCmsConfig } from '../types/ckc';
 
 interface NavbarProps {
   session: AuthSession | null;
+  siteConfig?: SiteCmsConfig;
   onOpenAuth: (mode: 'signin' | 'register') => void;
   onOpenPanel: () => void;
   onSignOut: () => void;
 }
 
-const NAV_LINKS = [
-  { label: 'Home', href: '#home' },
-  { label: 'About', href: '#about' },
-  { label: 'Tournaments', href: '#tournaments' },
-  { label: 'Academy', href: '#academy' },
-  { label: 'Player ID', href: '#player-id' },
-  { label: 'Announcements', href: '#announcements' },
-  { label: 'Contact', href: '#contact' },
-];
-
 export const Navbar: React.FC<NavbarProps> = ({
   session,
+  siteConfig = DEFAULT_SITE_CMS_CONFIG,
   onOpenAuth,
   onOpenPanel,
   onSignOut,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const canOpenPanel = hasStaffPanelAccess(session?.user);
+  const navLinks = siteConfig.navigation.filter((item) => item.visible);
 
   return (
     <header className="sticky top-0 z-50 border-b border-white/12 bg-black/45 backdrop-blur-2xl">
@@ -42,7 +36,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <CkcLogo size="md" />
           <div className="leading-tight">
             <span className="block font-display text-base font-bold tracking-tight text-white transition-opacity group-hover:opacity-80 sm:text-lg">
-              Chess Knight Club
+              {siteConfig.branding.clubName}
             </span>
             <span className="block font-mono-id text-[10px] uppercase tracking-[0.18em] text-zinc-400">
               chessknightclub.in
@@ -52,7 +46,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Desktop Nav */}
         <nav className="hidden items-center gap-1 lg:flex" aria-label="Primary Navigation">
-          {NAV_LINKS.map((link) => (
+          {navLinks.map((link) => (
             <a
               key={link.href}
               href={link.href}
@@ -134,7 +128,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {mobileOpen && (
         <div className="border-t border-white/12 bg-black/80 px-4 py-4 backdrop-blur-2xl lg:hidden">
           <nav className="flex flex-col space-y-1" aria-label="Mobile Navigation">
-            {NAV_LINKS.map((link) => (
+            {navLinks.map((link) => (
               <a
                 key={link.href}
                 href={link.href}

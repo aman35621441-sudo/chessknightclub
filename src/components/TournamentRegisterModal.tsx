@@ -16,12 +16,14 @@ import {
   AuthSession,
   PaymentGatewayId,
   TournamentCategory,
+  TournamentDetails,
   TournamentInterestDraft,
 } from '../types/ckc';
 
 interface TournamentRegisterModalProps {
   isOpen: boolean;
-  initialCategoryId: TournamentCategory['id'];
+  initialCategoryId: string;
+  tournament?: TournamentDetails;
   session: AuthSession | null;
   onClose: () => void;
 }
@@ -29,11 +31,11 @@ interface TournamentRegisterModalProps {
 export const TournamentRegisterModal: React.FC<TournamentRegisterModalProps> = ({
   isOpen,
   initialCategoryId,
+  tournament = MIND_MASTERS_SEASON_2,
   session,
   onClose,
 }) => {
-  const [categoryId, setCategoryId] =
-    useState<TournamentCategory['id']>(initialCategoryId);
+  const [categoryId, setCategoryId] = useState<string>(initialCategoryId);
   const [playerName, setPlayerName] = useState(session?.user.fullName ?? '');
   const [email, setEmail] = useState(session?.user.email ?? '');
   const [phone, setPhone] = useState(session?.user.phone ?? '');
@@ -63,8 +65,9 @@ export const TournamentRegisterModal: React.FC<TournamentRegisterModalProps> = (
 
   if (!isOpen) return null;
 
-  const selectedCategory =
-    MIND_MASTERS_SEASON_2.categories.find((c) => c.id === categoryId) ??
+  const selectedCategory: TournamentCategory =
+    tournament.categories.find((c) => c.id === categoryId) ??
+    tournament.categories[0] ??
     MIND_MASTERS_SEASON_2.categories[3];
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -86,6 +89,7 @@ export const TournamentRegisterModal: React.FC<TournamentRegisterModalProps> = (
     setSubmitting(true);
     try {
       const registration = await ckcService.createTournamentRegistration({
+        tournamentId: tournament.id,
         categoryId: selectedCategory.id,
         playerName: playerName.trim(),
         email: email.trim(),
@@ -148,7 +152,11 @@ export const TournamentRegisterModal: React.FC<TournamentRegisterModalProps> = (
 
         <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-300">
           <Trophy className="h-4 w-4 text-white" />
-          <span>Mind Masters Open • Season 2 (3 Jan 2027)</span>
+          <span>
+            {tournament.title}
+            {tournament.seasonLabel ? ` • ${tournament.seasonLabel}` : ''} (
+            {tournament.startDateLabel})
+          </span>
         </div>
         <h3
           id="tournament-reg-title"
@@ -232,14 +240,16 @@ export const TournamentRegisterModal: React.FC<TournamentRegisterModalProps> = (
                 Select Category
               </label>
               <div className="mt-1.5 grid grid-cols-2 gap-2">
-                {MIND_MASTERS_SEASON_2.categories.map((cat) => {
+                {tournament.categories.map((cat) => {
                   const active = cat.id === selectedCategory.id;
+                  const closed = cat.registrationOpen === false;
                   return (
                     <button
                       key={cat.id}
                       type="button"
+                      disabled={closed}
                       onClick={() => setCategoryId(cat.id)}
-                      className={`rounded-xl border p-2.5 text-left text-xs transition-all ${
+                      className={`rounded-xl border p-2.5 text-left text-xs transition-all disabled:opacity-45 ${
                         active
                           ? 'border-white/60 bg-white/15 text-white'
                           : 'border-white/15 bg-white/[0.04] text-zinc-300 hover:border-white/35'
@@ -248,6 +258,7 @@ export const TournamentRegisterModal: React.FC<TournamentRegisterModalProps> = (
                       <span className="block font-bold text-white">{cat.name}</span>
                       <span className="font-mono-id text-[11px] text-zinc-300">
                         Fee: ₹{cat.entryFeeInr} • {cat.dayLabel.split('•')[0]}
+                        {closed ? ' (Closed)' : ''}
                       </span>
                     </button>
                   );

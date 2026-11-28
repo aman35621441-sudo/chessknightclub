@@ -2,29 +2,63 @@ import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { serverConfig } from './config.ts';
 
-export type UserRole = 'player' | 'admin' | 'finance' | 'marketing' | 'coach';
+export type UserRole =
+  | 'player'
+  | 'admin'
+  | 'finance'
+  | 'marketing'
+  | 'tournament_manager'
+  | 'coach'
+  | 'custom';
 
 export type PanelPermission =
   | 'players'
+  | 'tournaments'
   | 'registrations'
+  | 'finance'
   | 'inquiries'
   | 'academy'
   | 'announcements'
+  | 'cms'
+  | 'certificates'
+  | 'reports'
+  | 'settings'
+  | 'audit_logs'
   | 'team';
 
 export const ALL_PANEL_PERMISSIONS: PanelPermission[] = [
   'players',
+  'tournaments',
   'registrations',
+  'finance',
   'inquiries',
   'academy',
   'announcements',
+  'cms',
+  'certificates',
+  'reports',
+  'settings',
+  'audit_logs',
   'team',
 ];
+
+export const ROLE_DEFAULT_PERMISSIONS: Record<
+  Exclude<UserRole, 'player'>,
+  PanelPermission[]
+> = {
+  admin: ALL_PANEL_PERMISSIONS,
+  finance: ['finance', 'registrations', 'players', 'reports'],
+  marketing: ['announcements', 'cms', 'inquiries', 'reports'],
+  tournament_manager: ['tournaments', 'registrations', 'players', 'certificates', 'reports'],
+  coach: ['academy', 'players'],
+  custom: [],
+};
 
 export interface AuthTokenPayload {
   sub: string;
   email: string;
   username?: string;
+  fullName?: string;
   role: UserRole;
   panelPermissions: PanelPermission[];
   ckcPlayerId: string;

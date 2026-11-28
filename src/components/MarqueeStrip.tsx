@@ -1,15 +1,15 @@
 import React from 'react';
+import { DEFAULT_SITE_CMS_CONFIG } from '../data/cmsDefaults';
 
-const RIBBON_ITEMS = [
-  'MIND MASTERS OPEN SEASON 2 — STARTS 3RD JANUARY 2027',
-  '4 CATEGORIES: UNDER 19 • UNDER 15 • UNDER 13 • OPEN',
-  'OPEN 1ST PRIZE ₹4,000 • TOP 10 RECOGNIZED PER CATEGORY',
-  'CKC ACADEMY — 4-WEEK / 12-SESSION BEGINNER PROGRAM CONCEPT',
-  'PERMANENT CKC PLAYER ID FORMAT: CKC-2026-000001',
-];
+interface MarqueeStripProps {
+  items?: string[];
+}
 
-export const MarqueeStrip: React.FC = () => {
-  const repeated = [...RIBBON_ITEMS, ...RIBBON_ITEMS];
+export const MarqueeStrip: React.FC<MarqueeStripProps> = ({
+  items = DEFAULT_SITE_CMS_CONFIG.marquee.items,
+}) => {
+  const activeItems = items.length > 0 ? items : DEFAULT_SITE_CMS_CONFIG.marquee.items;
+  const repeated = [...activeItems, ...activeItems];
 
   return (
     <div

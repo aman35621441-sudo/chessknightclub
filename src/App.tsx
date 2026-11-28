@@ -17,9 +17,77 @@ import { ckcService, hasStaffPanelAccess } from './services/ckcService';
 import {
   AuthSession,
   InquiryCategory,
+  ManagedTournament,
   PolicyDocument,
-  TournamentCategory,
+  SiteCmsConfig,
+  TournamentDetails,
 } from './types/ckc';
+import { DEFAULT_SITE_CMS_CONFIG } from './data/cmsDefaults';
+import { MIND_MASTERS_SEASON_2 } from './data/clubData';
+
+function toTournamentDetails(m: ManagedTournament): TournamentDetails {
+  const categorySum = m.categories.reduce(
+    (sum, c) => sum + c.categoryPrizePoolInr,
+    0
+  );
+  return {
+    id: m.id,
+    title: m.title,
+    seasonLabel: m.seasonLabel || '',
+    organizer: m.organizer,
+    startDateLabel: m.startDateLabel,
+    startDateIso: m.startDateIso,
+    formatSummary: m.formatSummary,
+    publishedTotalPrizeSummaryInr: m.prizePoolInr,
+    categorySumNote:
+      m.prizeSummaryNote ||
+      `Published total prize pool summary is ₹${m.prizePoolInr.toLocaleString('en-IN')} (individual category breakdowns sum to ₹${categorySum.toLocaleString('en-IN')}).`,
+    venueStatus: m.venue,
+    timeControlStatus: m.timeControl,
+    roundsStatus: m.rounds,
+    registrationPhaseStatus: m.status,
+    top10RuleSummary:
+      m.rulesText ||
+      'Top 10 recognition in every category: 1st–3rd place receive Cash Prize + Medal + Certificate; 4th–10th place receive Medal + Certificate.',
+    categories: m.categories
+      .filter((c) => c.isEnabled)
+      .map((c) => ({
+        id: c.categoryKey,
+        dayLabel: c.dayLabel,
+        name: c.name,
+        eligibilityNote: c.eligibilityNote,
+        entryFeeInr: c.entryFeeInr,
+        categoryPrizePoolInr: c.categoryPrizePoolInr,
+        eventDate: c.eventDate,
+        scheduleText: c.scheduleText,
+        registrationDeadline: c.registrationDeadline,
+        maxSeats: c.maxSeats,
+        minAge: c.minAge,
+        maxAge: c.maxAge,
+        registrationOpen: c.registrationOpen,
+        registeredCount: c.stats?.totalCount,
+        top3Prizes: [
+          {
+            rankLabel: '1st Place',
+            cashInr: c.firstPrizeInr,
+            extras: ['Medal', 'Certificate'],
+            highlighted: c.categoryKey === 'open',
+          },
+          {
+            rankLabel: '2nd Place',
+            cashInr: c.secondPrizeInr,
+            extras: ['Medal', 'Certificate'],
+          },
+          {
+            rankLabel: '3rd Place',
+            cashInr: c.thirdPrizeInr,
+            extras: ['Medal', 'Certificate'],
+          },
+        ],
+        meritRecognition: c.meritRecognition,
+      })),
+  };
+}
 
 export function App() {
   const [session, setSession] = useState<AuthSession | null>(() =>
@@ -32,10 +100,15 @@ export function App() {
 
   const [isAdminPanelOpen, setIsAdminPanelOpen] = useState(false);
   const [announcementsRefreshKey, setAnnouncementsRefreshKey] = useState(0);
+  const [tournamentsRefreshKey, setTournamentsRefreshKey] = useState(0);
+  const [siteConfigRefreshKey, setSiteConfigRefreshKey] = useState(0);
+  const [publicTournaments, setPublicTournaments] = useState<ManagedTournament[]>([]);
+  const [siteConfig, setSiteConfig] = useState<SiteCmsConfig>(DEFAULT_SITE_CMS_CONFIG);
 
   const [regModalState, setRegModalState] = useState<{
     isOpen: boolean;
-    categoryId: TournamentCategory['id'];
+    tournamentId?: string;
+    categoryId: string;
   }>({ isOpen: false, categoryId: 'open' });
 
   const [policyModalId, setPolicyModalId] =
@@ -51,6 +124,54 @@ export function App() {
       setSession(refreshed);
     });
   }, []);
+
+  useEffect(() => {
+    void ckcService
+      .getPublicTournaments()
+      .then((list) => {
+        if (list.length > 0) {
+          setPublicTournaments(list);
+        }
+      })
+      .catch(() => {
+        // Keep MIND_MASTERS_SEASON_2 static fallback if backend unreachable
+      });
+  }, [tournamentsRefreshKey]);
+
+  useEffect(() => {
+    void ckcService
+      .getPublicSiteConfig()
+      .then((cfg) => {
+        setSiteConfig(cfg);
+      })
+      .catch(() => {
+        // Keep DEFAULT_SITE_CMS_CONFIG static fallback
+      });
+  }, [siteConfigRefreshKey]);
+
+  useEffect(() => {
+    if (siteConfig.seo.metaTitle) {
+      document.title = siteConfig.seo.metaTitle;
+    }
+    const metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc && siteConfig.seo.metaDescription) {
+      metaDesc.setAttribute('content', siteConfig.seo.metaDescription);
+    }
+  }, [siteConfig.seo.metaTitle, siteConfig.seo.metaDescription]);
+
+  const featuredManaged =
+    publicTournaments.find((t) => t.isFeatured) ?? publicTournaments[0] ?? null;
+  const featuredTournament = featuredManaged
+    ? toTournamentDetails(featuredManaged)
+    : MIND_MASTERS_SEASON_2;
+  const additionalTournaments = publicTournaments.filter(
+    (t) => featuredManaged && t.id !== featuredManaged.id
+  );
+  const activeModalManaged =
+    publicTournaments.find((t) => t.id === regModalState.tournamentId) ?? featuredManaged;
+  const activeModalTournament = activeModalManaged
+    ? toTournamentDetails(activeModalManaged)
+    : MIND_MASTERS_SEASON_2;
 
   const handleOpenAuth = (mode: 'signin' | 'register') => {
     setAuthModalState({ isOpen: true, mode });
@@ -70,9 +191,10 @@ export function App() {
   };
 
   const handleOpenTournamentRegister = (
-    categoryId: TournamentCategory['id'] = 'open'
+    categoryId = 'open',
+    tournamentId?: string
   ) => {
-    setRegModalState({ isOpen: true, categoryId });
+    setRegModalState({ isOpen: true, categoryId, tournamentId });
   };
 
   const handleSelectInquiryShortcut = (
@@ -140,6 +262,7 @@ export function App() {
       <div className="relative z-10">
         <Navbar
           session={session}
+          siteConfig={siteConfig}
           onOpenAuth={handleOpenAuth}
           onOpenPanel={() => setIsAdminPanelOpen(true)}
           onSignOut={handleSignOut}
@@ -148,29 +271,99 @@ export function App() {
         <main>
           <HeroSection
             session={session}
+            featuredTournament={featuredTournament}
+            siteConfig={siteConfig}
             onOpenTournamentRegister={handleOpenTournamentRegister}
             onOpenAuth={handleOpenAuth}
           />
 
-          <MarqueeStrip />
+          <MarqueeStrip items={siteConfig.marquee.items} />
 
-          <AboutSection />
+          {siteConfig.sections.showAbout && <AboutSection siteConfig={siteConfig} />}
 
-          <TournamentsSection onOpenRegister={handleOpenTournamentRegister} />
+          {siteConfig.sections.showTournaments && (
+            <TournamentsSection
+              tournament={featuredTournament}
+              featuredMeta={featuredManaged}
+              additionalTournaments={additionalTournaments}
+              onOpenRegister={handleOpenTournamentRegister}
+            />
+          )}
 
-          <AcademySection onSelectInquiryShortcut={handleSelectInquiryShortcut} />
+          {siteConfig.sections.showAcademy && (
+            <AcademySection onSelectInquiryShortcut={handleSelectInquiryShortcut} />
+          )}
 
-          <PlayerIdSection session={session} onOpenAuth={handleOpenAuth} />
+          {siteConfig.sections.showPlayerId && (
+            <PlayerIdSection session={session} onOpenAuth={handleOpenAuth} />
+          )}
 
-          <AnnouncementsSection refreshKey={announcementsRefreshKey} />
+          {siteConfig.sections.showAnnouncements && (
+            <AnnouncementsSection refreshKey={announcementsRefreshKey} />
+          )}
 
-          <ContactSection
-            presetCategory={inquiryPreset.category}
-            presetMessage={inquiryPreset.message}
-          />
+          {(siteConfig.sponsors.length > 0 ||
+            (siteConfig.sections.showFaqs && siteConfig.faqs.length > 0)) && (
+            <section className="border-t border-white/10 bg-transparent py-14">
+              <div className="mx-auto max-w-6xl space-y-12 px-4 sm:px-6 lg:px-8">
+                {siteConfig.sponsors.length > 0 && (
+                  <div>
+                    <p className="font-mono-id text-center text-[11px] font-semibold uppercase tracking-[0.22em] text-zinc-400">
+                      Official Partners &amp; Sponsors
+                    </p>
+                    <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                      {siteConfig.sponsors.map((sp, idx) => (
+                        <div
+                          key={`${sp.name}-${idx}`}
+                          className="liquid-glass rounded-2xl p-5 text-center"
+                        >
+                          <span className="font-mono-id rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-[10px] uppercase text-zinc-200">
+                            {sp.tier}
+                          </span>
+                          <p className="mt-2 font-display text-lg font-bold text-white">
+                            {sp.name}
+                          </p>
+                          {sp.note && (
+                            <p className="mt-1 text-xs text-zinc-400">{sp.note}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {siteConfig.sections.showFaqs && siteConfig.faqs.length > 0 && (
+                  <div>
+                    <h2 className="text-center font-display text-2xl font-bold text-white sm:text-3xl">
+                      Frequently Asked Questions
+                    </h2>
+                    <div className="mt-6 grid gap-4 md:grid-cols-2">
+                      {siteConfig.faqs.map((faq) => (
+                        <div key={faq.id} className="liquid-glass rounded-2xl p-5">
+                          <h3 className="font-display text-sm font-bold text-white">
+                            {faq.question}
+                          </h3>
+                          <p className="mt-2 text-xs leading-relaxed text-zinc-300">
+                            {faq.answer}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {siteConfig.sections.showContact && (
+            <ContactSection
+              presetCategory={inquiryPreset.category}
+              presetMessage={inquiryPreset.message}
+            />
+          )}
         </main>
 
-        <Footer onOpenPolicy={(id) => setPolicyModalId(id)} />
+        <Footer siteConfig={siteConfig} onOpenPolicy={(id) => setPolicyModalId(id)} />
       </div>
 
       <AuthModal
@@ -183,6 +376,7 @@ export function App() {
       <TournamentRegisterModal
         isOpen={regModalState.isOpen}
         initialCategoryId={regModalState.categoryId}
+        tournament={activeModalTournament}
         session={session}
         onClose={() => setRegModalState((prev) => ({ ...prev, isOpen: false }))}
       />
@@ -199,6 +393,12 @@ export function App() {
         onSignOut={handleSignOut}
         onAnnouncementsChanged={() =>
           setAnnouncementsRefreshKey((prev) => prev + 1)
+        }
+        onTournamentsChanged={() =>
+          setTournamentsRefreshKey((prev) => prev + 1)
+        }
+        onSiteConfigChanged={() =>
+          setSiteConfigRefreshKey((prev) => prev + 1)
         }
       />
     </div>

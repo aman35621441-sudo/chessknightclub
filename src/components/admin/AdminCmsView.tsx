@@ -1,0 +1,812 @@
+import React, { useEffect, useState } from 'react';
+import {
+  CheckCircle2,
+  Eye,
+  Globe,
+  Plus,
+  RotateCcw,
+  Save,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { ckcService } from '../../services/ckcService';
+import { AdminCmsStateResponse, SiteCmsConfig } from '../../types/ckc';
+
+interface AdminCmsViewProps {
+  onPublishedChanged?: () => void;
+  onToast: (message: string) => void;
+  onError: (message: string) => void;
+}
+
+type CmsSubTab = 'hero' | 'about' | 'faqs_sponsors' | 'navigation_footer' | 'seo';
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('Failed to read selected banner image.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+export const AdminCmsView: React.FC<AdminCmsViewProps> = ({
+  onPublishedChanged,
+  onToast,
+  onError,
+}) => {
+  const [cmsState, setCmsState] = useState<AdminCmsStateResponse | null>(null);
+  const [draft, setDraft] = useState<SiteCmsConfig | null>(null);
+  const [heroBannerDataUrl, setHeroBannerDataUrl] = useState('');
+  const [subTab, setSubTab] = useState<CmsSubTab>('hero');
+  const [busy, setBusy] = useState(false);
+
+  const [newFaqQuestion, setNewFaqQuestion] = useState('');
+  const [newFaqAnswer, setNewFaqAnswer] = useState('');
+  const [newSponsorName, setNewSponsorName] = useState('');
+  const [newSponsorTier, setNewSponsorTier] = useState('Official Partner');
+  const [newSponsorNote, setNewSponsorNote] = useState('');
+
+  useEffect(() => {
+    void ckcService.adminApi
+      .getCmsState()
+      .then((res) => {
+        setCmsState(res);
+        setDraft(res.draft);
+      })
+      .catch((err) => {
+        onError(err instanceof Error ? err.message : 'Failed to load CMS settings.');
+      });
+  }, [onError]);
+
+  if (!cmsState || !draft) {
+    return (
+      <div className="liquid-glass rounded-2xl p-8 text-center text-xs text-zinc-400">
+        Loading Website Control Center draft &amp; published state...
+      </div>
+    );
+  }
+
+  const handleSaveDraft = async () => {
+    setBusy(true);
+    onError('');
+    try {
+      const updated = await ckcService.adminApi.saveCmsDraft({
+        draft,
+        heroBannerDataUrl: heroBannerDataUrl || undefined,
+      });
+      setCmsState(updated);
+      setDraft(updated.draft);
+      setHeroBannerDataUrl('');
+      onToast('Saved website CMS draft.');
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Failed to save CMS draft.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePublish = async () => {
+    setBusy(true);
+    onError('');
+    try {
+      // Save any pending edits in the form first, then publish atomically
+      await ckcService.adminApi.saveCmsDraft({
+        draft,
+        heroBannerDataUrl: heroBannerDataUrl || undefined,
+      });
+      const published = await ckcService.adminApi.publishCmsSite();
+      setCmsState(published);
+      setDraft(published.draft);
+      setHeroBannerDataUrl('');
+      onPublishedChanged?.();
+      onToast('Published CMS updates to the live public website!');
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Failed to publish CMS updates.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDiscard = async () => {
+    if (!window.confirm('Discard all unpublished draft changes and revert to the live version?')) {
+      return;
+    }
+    setBusy(true);
+    onError('');
+    try {
+      const reverted = await ckcService.adminApi.discardCmsDraft();
+      setCmsState(reverted);
+      setDraft(reverted.draft);
+      setHeroBannerDataUrl('');
+      onToast('Discarded unpublished draft changes.');
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Failed to discard draft.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header + Draft/Publish Controls */}
+      <div className="liquid-glass flex flex-wrap items-center justify-between gap-4 rounded-2xl p-5">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-display text-xl font-bold text-white">
+              Website Control Center (CMS &amp; SEO)
+            </h3>
+            <span
+              className={`rounded-full border px-2.5 py-0.5 font-mono-id text-[10px] font-semibold uppercase ${
+                cmsState.hasUnpublishedChanges
+                  ? 'border-amber-400/40 bg-amber-950/50 text-amber-200'
+                  : 'border-emerald-400/40 bg-emerald-950/50 text-emerald-200'
+              }`}
+            >
+              {cmsState.hasUnpublishedChanges ? 'Unpublished Draft Changes' : 'Live & Synced'}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-zinc-400">
+            Edit homepage copy, banners, navigation, FAQs, sponsors, and SEO metadata cleanly before publishing live.
+            {cmsState.publishedAtIso
+              ? ` Last published: ${new Date(cmsState.publishedAtIso).toLocaleString('en-IN')}`
+              : ''}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="/"
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/[0.06] px-3.5 py-2 text-xs font-semibold text-white hover:border-white/50"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            View Live Site
+          </a>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleDiscard()}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/50 px-3.5 py-2 text-xs font-semibold text-zinc-300 hover:border-white/40 hover:text-white disabled:opacity-50"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Discard Draft
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handleSaveDraft()}
+            className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/20 disabled:opacity-50"
+          >
+            <Save className="h-3.5 w-3.5" />
+            Save Draft
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void handlePublish()}
+            className="inline-flex items-center gap-1.5 rounded-full bg-white px-4 py-2 text-xs font-bold text-black hover:bg-zinc-200 disabled:opacity-50"
+          >
+            <Globe className="h-3.5 w-3.5" />
+            Publish Live
+          </button>
+        </div>
+      </div>
+
+      {/* Sub-Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-white/10 pb-3">
+        {(
+          [
+            { id: 'hero', label: 'Hero, Banner & Marquee' },
+            { id: 'about', label: 'About & Section Visibility' },
+            { id: 'faqs_sponsors', label: `FAQs (${draft.faqs.length}) & Sponsors (${draft.sponsors.length})` },
+            { id: 'navigation_footer', label: 'Navigation, Branding & Footer' },
+            { id: 'seo', label: 'SEO & Contact Info' },
+          ] as { id: CmsSubTab; label: string }[]
+        ).map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setSubTab(tab.id)}
+            className={`rounded-full px-4 py-2 text-xs font-semibold transition-colors ${
+              subTab === tab.id
+                ? 'bg-white text-black'
+                : 'border border-white/15 bg-black/45 text-zinc-300 hover:border-white/40 hover:text-white'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* HERO & MARQUEE */}
+      {subTab === 'hero' && (
+        <div className="liquid-glass rounded-2xl p-6 space-y-4 text-xs">
+          <h4 className="font-display text-base font-bold text-white">
+            Hero Section &amp; Homepage Banner
+          </h4>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="block font-semibold text-zinc-200">Top Eyebrow Badge</label>
+              <input
+                value={draft.hero.badgeText}
+                onChange={(e) =>
+                  setDraft({ ...draft, hero: { ...draft.hero, badgeText: e.target.value } })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-zinc-200">Headline Prefix</label>
+              <input
+                value={draft.hero.headlinePrefix}
+                onChange={(e) =>
+                  setDraft({ ...draft, hero: { ...draft.hero, headlinePrefix: e.target.value } })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-zinc-200">Headline Highlight</label>
+              <input
+                value={draft.hero.headlineHighlight}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    hero: { ...draft.hero, headlineHighlight: e.target.value },
+                  })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-zinc-200">Headline Suffix</label>
+              <input
+                value={draft.hero.headlineSuffix}
+                onChange={(e) =>
+                  setDraft({ ...draft, hero: { ...draft.hero, headlineSuffix: e.target.value } })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block font-semibold text-zinc-200">Hero Subtitle</label>
+            <textarea
+              rows={2}
+              value={draft.hero.subtitle}
+              onChange={(e) =>
+                setDraft({ ...draft, hero: { ...draft.hero, subtitle: e.target.value } })
+              }
+              className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="block font-semibold text-zinc-200">Primary CTA Label</label>
+              <input
+                value={draft.hero.primaryCtaLabel}
+                onChange={(e) =>
+                  setDraft({ ...draft, hero: { ...draft.hero, primaryCtaLabel: e.target.value } })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-zinc-200">Secondary CTA Label</label>
+              <input
+                value={draft.hero.secondaryCtaLabel}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    hero: { ...draft.hero, secondaryCtaLabel: e.target.value },
+                  })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+            <label className="flex items-center gap-2 rounded-lg border border-white/15 bg-black/50 px-3 py-2 mt-5">
+              <input
+                type="checkbox"
+                checked={draft.hero.showCountdown}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    hero: { ...draft.hero, showCountdown: e.target.checked },
+                  })
+                }
+              />
+              <span>Show Tournament Countdown</span>
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div>
+              <label className="block font-semibold text-zinc-200">
+                Upload New Hero Banner Image (JPG/PNG/WEBP max 3.5 MB)
+              </label>
+              <label className="mt-1 flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-white/25 bg-black/45 px-4 py-3 text-zinc-300 hover:border-white/50">
+                <Upload className="h-4 w-4" />
+                <span>
+                  {heroBannerDataUrl
+                    ? 'New hero image ready to save & publish'
+                    : `Current: ${draft.hero.bannerImageUrl}`}
+                </span>
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      const dataUrl = await readFileAsDataUrl(file);
+                      setHeroBannerDataUrl(dataUrl);
+                    } catch (err) {
+                      onError(err instanceof Error ? err.message : 'Failed to read image.');
+                    }
+                  }}
+                />
+              </label>
+            </div>
+            <div>
+              <label className="block font-semibold text-zinc-200">
+                Scrolling Marquee Ticker Lines (one per line)
+              </label>
+              <textarea
+                rows={4}
+                value={draft.marquee.items.join('\n')}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    marquee: {
+                      items: e.target.value
+                        .split('\n')
+                        .map((l) => l.trim())
+                        .filter(Boolean),
+                    },
+                  })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 font-mono-id text-[11px] text-white"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ABOUT & SECTION TOGGLES */}
+      {subTab === 'about' && (
+        <div className="grid gap-5 md:grid-cols-2 text-xs">
+          <div className="liquid-glass rounded-2xl p-6 space-y-3">
+            <h4 className="font-display text-base font-bold text-white">About Section Copy</h4>
+            <div>
+              <label className="block font-semibold text-zinc-200">Eyebrow</label>
+              <input
+                value={draft.about.eyebrow}
+                onChange={(e) =>
+                  setDraft({ ...draft, about: { ...draft.about, eyebrow: e.target.value } })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-zinc-200">Title</label>
+              <input
+                value={draft.about.title}
+                onChange={(e) =>
+                  setDraft({ ...draft, about: { ...draft.about, title: e.target.value } })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-zinc-200">Lead Paragraph</label>
+              <textarea
+                rows={3}
+                value={draft.about.leadParagraph}
+                onChange={(e) =>
+                  setDraft({ ...draft, about: { ...draft.about, leadParagraph: e.target.value } })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-zinc-200">Secondary Paragraph</label>
+              <textarea
+                rows={2}
+                value={draft.about.secondaryParagraph}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    about: { ...draft.about, secondaryParagraph: e.target.value },
+                  })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-zinc-200">CTA Label</label>
+              <input
+                value={draft.about.ctaLabel}
+                onChange={(e) =>
+                  setDraft({ ...draft, about: { ...draft.about, ctaLabel: e.target.value } })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+          </div>
+
+          <div className="liquid-glass rounded-2xl p-6 space-y-3">
+            <h4 className="font-display text-base font-bold text-white">
+              Public Website Section Visibility
+            </h4>
+            <p className="text-zinc-400">
+              Show or hide public landing page sections without modifying source code.
+            </p>
+            {(
+              [
+                { key: 'showAbout', label: 'About Chess Knight Club Section' },
+                { key: 'showTournaments', label: 'Tournaments & Mind Masters Section' },
+                { key: 'showAcademy', label: 'CKC Academy Waitlist Section' },
+                { key: 'showPlayerId', label: 'Permanent CKC Player ID Verification' },
+                { key: 'showAnnouncements', label: 'Club Announcements Feed' },
+                { key: 'showFaqs', label: 'Frequently Asked Questions (FAQs)' },
+                { key: 'showContact', label: 'Contact & Inquiry Form Section' },
+              ] as Array<{ key: keyof SiteCmsConfig['sections']; label: string }>
+            ).map((item) => (
+              <label
+                key={item.key}
+                className="flex items-center justify-between rounded-xl border border-white/10 bg-black/45 px-4 py-3"
+              >
+                <span className="font-medium text-zinc-200">{item.label}</span>
+                <input
+                  type="checkbox"
+                  checked={draft.sections[item.key]}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      sections: { ...draft.sections, [item.key]: e.target.checked },
+                    })
+                  }
+                />
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* FAQS & SPONSORS */}
+      {subTab === 'faqs_sponsors' && (
+        <div className="grid gap-5 md:grid-cols-2 text-xs">
+          {/* FAQs */}
+          <div className="liquid-glass rounded-2xl p-6 space-y-4">
+            <h4 className="font-display text-base font-bold text-white">
+              Manage Public FAQs ({draft.faqs.length})
+            </h4>
+            <div className="space-y-2">
+              {draft.faqs.map((faq) => (
+                <div
+                  key={faq.id}
+                  className="rounded-xl border border-white/10 bg-black/45 p-3 space-y-1.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-semibold text-white">{faq.question}</p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraft({
+                          ...draft,
+                          faqs: draft.faqs.filter((f) => f.id !== faq.id),
+                        })
+                      }
+                      className="rounded p-1 text-rose-300 hover:bg-rose-950/50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  <p className="text-zinc-300">{faq.answer}</p>
+                </div>
+              ))}
+            </div>
+            <div className="rounded-xl border border-white/15 bg-black/50 p-3.5 space-y-2">
+              <p className="font-semibold text-white">Add New FAQ</p>
+              <input
+                placeholder="Question"
+                value={newFaqQuestion}
+                onChange={(e) => setNewFaqQuestion(e.target.value)}
+                className="w-full rounded border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+              <textarea
+                rows={2}
+                placeholder="Answer"
+                value={newFaqAnswer}
+                onChange={(e) => setNewFaqAnswer(e.target.value)}
+                className="w-full rounded border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!newFaqQuestion.trim() || !newFaqAnswer.trim()) return;
+                  setDraft({
+                    ...draft,
+                    faqs: [
+                      ...draft.faqs,
+                      {
+                        id: `faq_${Date.now()}`,
+                        question: newFaqQuestion.trim(),
+                        answer: newFaqAnswer.trim(),
+                      },
+                    ],
+                  });
+                  setNewFaqQuestion('');
+                  setNewFaqAnswer('');
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-white px-3.5 py-1.5 font-bold text-black hover:bg-zinc-200"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add FAQ Item
+              </button>
+            </div>
+          </div>
+
+          {/* Club Sponsors */}
+          <div className="liquid-glass rounded-2xl p-6 space-y-4">
+            <h4 className="font-display text-base font-bold text-white">
+              Official Club Sponsors &amp; Partners ({draft.sponsors.length})
+            </h4>
+            <div className="space-y-2">
+              {draft.sponsors.map((sp, idx) => (
+                <div
+                  key={`${sp.name}-${idx}`}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/45 px-3.5 py-2.5"
+                >
+                  <div>
+                    <p className="font-semibold text-white">{sp.name}</p>
+                    <p className="text-[11px] text-zinc-400">
+                      {sp.tier}
+                      {sp.note ? ` • ${sp.note}` : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraft({
+                        ...draft,
+                        sponsors: draft.sponsors.filter((_, i) => i !== idx),
+                      })
+                    }
+                    className="rounded p-1 text-rose-300 hover:bg-rose-950/50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+              {draft.sponsors.length === 0 && (
+                <p className="text-zinc-500">No club-wide sponsors added yet.</p>
+              )}
+            </div>
+            <div className="rounded-xl border border-white/15 bg-black/50 p-3.5 space-y-2">
+              <p className="font-semibold text-white">Add Sponsor / Partner</p>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  placeholder="Sponsor Name"
+                  value={newSponsorName}
+                  onChange={(e) => setNewSponsorName(e.target.value)}
+                  className="rounded border border-white/15 bg-black/60 px-3 py-2 text-white"
+                />
+                <input
+                  placeholder="Tier (e.g. Title Sponsor)"
+                  value={newSponsorTier}
+                  onChange={(e) => setNewSponsorTier(e.target.value)}
+                  className="rounded border border-white/15 bg-black/60 px-3 py-2 text-white"
+                />
+              </div>
+              <input
+                placeholder="Optional note / tagline"
+                value={newSponsorNote}
+                onChange={(e) => setNewSponsorNote(e.target.value)}
+                className="w-full rounded border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (!newSponsorName.trim()) return;
+                  setDraft({
+                    ...draft,
+                    sponsors: [
+                      ...draft.sponsors,
+                      {
+                        name: newSponsorName.trim(),
+                        tier: newSponsorTier.trim() || 'Partner',
+                        note: newSponsorNote.trim() || undefined,
+                      },
+                    ],
+                  });
+                  setNewSponsorName('');
+                  setNewSponsorNote('');
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-white px-3.5 py-1.5 font-bold text-black hover:bg-zinc-200"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Add Sponsor
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* NAVIGATION & FOOTER */}
+      {subTab === 'navigation_footer' && (
+        <div className="grid gap-5 md:grid-cols-2 text-xs">
+          <div className="liquid-glass rounded-2xl p-6 space-y-3">
+            <h4 className="font-display text-base font-bold text-white">Top Navigation Links</h4>
+            {draft.navigation.map((item, idx) => (
+              <div
+                key={item.href}
+                className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/45 p-2.5"
+              >
+                <input
+                  type="checkbox"
+                  checked={item.visible}
+                  onChange={(e) => {
+                    const next = [...draft.navigation];
+                    next[idx] = { ...item, visible: e.target.checked };
+                    setDraft({ ...draft, navigation: next });
+                  }}
+                />
+                <input
+                  value={item.label}
+                  onChange={(e) => {
+                    const next = [...draft.navigation];
+                    next[idx] = { ...item, label: e.target.value };
+                    setDraft({ ...draft, navigation: next });
+                  }}
+                  className="flex-1 rounded border border-white/15 bg-black/60 px-2.5 py-1.5 text-white"
+                />
+                <span className="font-mono-id text-[10px] text-zinc-400">{item.href}</span>
+              </div>
+            ))}
+          </div>
+
+          <div className="liquid-glass rounded-2xl p-6 space-y-3">
+            <h4 className="font-display text-base font-bold text-white">Footer Content</h4>
+            <div>
+              <label className="block font-semibold text-zinc-200">Footer Description</label>
+              <textarea
+                rows={3}
+                value={draft.footer.description}
+                onChange={(e) =>
+                  setDraft({ ...draft, footer: { ...draft.footer, description: e.target.value } })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-zinc-200">Copyright Line</label>
+              <input
+                value={draft.footer.copyrightText}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    footer: { ...draft.footer, copyrightText: e.target.value },
+                  })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SEO & CONTACT */}
+      {subTab === 'seo' && (
+        <div className="grid gap-5 md:grid-cols-2 text-xs">
+          <div className="liquid-glass rounded-2xl p-6 space-y-3">
+            <div className="flex items-center gap-2">
+              <Sparkles className="h-4 w-4 text-white" />
+              <h4 className="font-display text-base font-bold text-white">SEO Metadata</h4>
+            </div>
+            <div>
+              <label className="block font-semibold text-zinc-200">Page Meta Title</label>
+              <input
+                value={draft.seo.metaTitle}
+                onChange={(e) =>
+                  setDraft({ ...draft, seo: { ...draft.seo, metaTitle: e.target.value } })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+            <div>
+              <label className="block font-semibold text-zinc-200">Meta Description</label>
+              <textarea
+                rows={3}
+                value={draft.seo.metaDescription}
+                onChange={(e) =>
+                  setDraft({ ...draft, seo: { ...draft.seo, metaDescription: e.target.value } })
+                }
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+          </div>
+
+          <div className="liquid-glass rounded-2xl p-6 space-y-3">
+            <div className="flex items-center gap-2">
+              <CheckCircle2 className="h-4 w-4 text-white" />
+              <h4 className="font-display text-base font-bold text-white">
+                Branding &amp; Public Contact Channels
+              </h4>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block font-semibold text-zinc-200">Club Name</label>
+                <input
+                  value={draft.branding.clubName}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      branding: { ...draft.branding, clubName: e.target.value },
+                    })
+                  }
+                  className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-zinc-200">Tagline</label>
+                <input
+                  value={draft.branding.tagline}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      branding: { ...draft.branding, tagline: e.target.value },
+                    })
+                  }
+                  className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-zinc-200">Business Email</label>
+                <input
+                  value={draft.branding.businessEmail}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      branding: { ...draft.branding, businessEmail: e.target.value },
+                    })
+                  }
+                  className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-zinc-200">Support Email</label>
+                <input
+                  value={draft.branding.supportEmail}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      branding: { ...draft.branding, supportEmail: e.target.value },
+                    })
+                  }
+                  className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+                />
+              </div>
+            </div>
+            <div>
+              <label className="block font-semibold text-zinc-200">Public Phone (Optional)</label>
+              <input
+                value={draft.branding.phone}
+                onChange={(e) =>
+                  setDraft({ ...draft, branding: { ...draft.branding, phone: e.target.value } })
+                }
+                placeholder="+91 ..."
+                className="mt-1 w-full rounded-lg border border-white/15 bg-black/60 px-3 py-2 text-white"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

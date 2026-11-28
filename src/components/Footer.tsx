@@ -1,14 +1,20 @@
 import React from 'react';
 import { Globe, Mail } from 'lucide-react';
+import { DEFAULT_SITE_CMS_CONFIG } from '../data/cmsDefaults';
 import { CLUB_INFO } from '../data/clubData';
-import { PolicyDocument } from '../types/ckc';
+import { PolicyDocument, SiteCmsConfig } from '../types/ckc';
 import { CkcLogo } from './Logo';
 
 interface FooterProps {
+  siteConfig?: SiteCmsConfig;
   onOpenPolicy: (policyId: PolicyDocument['id']) => void;
 }
 
-export const Footer: React.FC<FooterProps> = ({ onOpenPolicy }) => {
+export const Footer: React.FC<FooterProps> = ({
+  siteConfig = DEFAULT_SITE_CMS_CONFIG,
+  onOpenPolicy,
+}) => {
+  const footerNav = siteConfig.navigation.filter((n) => n.visible);
   return (
     <footer className="border-t border-white/10 bg-black/55 pb-10 pt-14 text-zinc-400 backdrop-blur-2xl">
       <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
@@ -19,7 +25,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenPolicy }) => {
               <CkcLogo size="lg" />
               <div>
                 <p className="font-display text-lg font-bold text-white">
-                  {CLUB_INFO.name}
+                  {siteConfig.branding.clubName}
                 </p>
                 <p className="font-mono-id text-[11px] uppercase tracking-[0.2em] text-zinc-300">
                   chessknightclub.in
@@ -27,9 +33,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenPolicy }) => {
               </div>
             </div>
             <p className="mt-4 max-w-sm text-xs leading-relaxed text-zinc-400">
-              Building structured chess tournaments, beginner coaching concepts, and
-              institutional partnerships with transparent rules and player-first
-              clarity.
+              {siteConfig.footer.description}
             </p>
           </div>
 
@@ -39,36 +43,13 @@ export const Footer: React.FC<FooterProps> = ({ onOpenPolicy }) => {
               Explore
             </h3>
             <ul className="mt-3 space-y-2 text-xs">
-              <li>
-                <a href="#home" className="hover:text-white">
-                  Home
-                </a>
-              </li>
-              <li>
-                <a href="#about" className="hover:text-white">
-                  About CKC
-                </a>
-              </li>
-              <li>
-                <a href="#tournaments" className="hover:text-white">
-                  Mind Masters Season 2
-                </a>
-              </li>
-              <li>
-                <a href="#academy" className="hover:text-white">
-                  CKC Academy
-                </a>
-              </li>
-              <li>
-                <a href="#player-id" className="hover:text-white">
-                  CKC Player ID
-                </a>
-              </li>
-              <li>
-                <a href="#announcements" className="hover:text-white">
-                  Announcements
-                </a>
-              </li>
+              {footerNav.map((item) => (
+                <li key={item.href}>
+                  <a href={item.href} className="hover:text-white">
+                    {item.label}
+                  </a>
+                </li>
+              ))}
             </ul>
           </div>
 
@@ -81,19 +62,19 @@ export const Footer: React.FC<FooterProps> = ({ onOpenPolicy }) => {
               <li className="flex items-center gap-2">
                 <Mail className="h-3.5 w-3.5 text-white" />
                 <a
-                  href={`mailto:${CLUB_INFO.emails.business}`}
+                  href={`mailto:${siteConfig.branding.businessEmail}`}
                   className="font-mono-id font-medium text-zinc-200 hover:text-white"
                 >
-                  {CLUB_INFO.emails.business}
+                  {siteConfig.branding.businessEmail}
                 </a>
               </li>
               <li className="flex items-center gap-2">
                 <Mail className="h-3.5 w-3.5 text-white" />
                 <a
-                  href={`mailto:${CLUB_INFO.emails.general}`}
+                  href={`mailto:${siteConfig.branding.supportEmail}`}
                   className="font-mono-id font-medium text-zinc-200 hover:text-white"
                 >
-                  {CLUB_INFO.emails.general}
+                  {siteConfig.branding.supportEmail}
                 </a>
               </li>
               <li className="flex items-center gap-2">
@@ -138,7 +119,7 @@ export const Footer: React.FC<FooterProps> = ({ onOpenPolicy }) => {
         </div>
 
         <div className="mt-6 flex flex-col items-start justify-between gap-2 text-[11px] text-zinc-500 sm:flex-row sm:items-center">
-          <p>© {new Date().getFullYear()} Chess Knight Club (CKC). All rights reserved.</p>
+          <p>{siteConfig.footer.copyrightText}</p>
           <p>Official CKC Player IDs &amp; structured competitive pathways.</p>
         </div>
       </div>
