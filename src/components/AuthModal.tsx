@@ -151,8 +151,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [loginIdentifier, setLoginIdentifier] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
 
-  // ── Registration OTP ───────────────────────────────────────────────────────
+  // ── Registration OTP (inline) ──────────────────────────────────────────────
+  const [regOtpSent, setRegOtpSent] = useState(false);
   const [regOtp, setRegOtp] = useState('');
+  const [emailVerifiedToken, setEmailVerifiedToken] = useState('');
+  const [sendingRegOtp, setSendingRegOtp] = useState(false);
+  const [verifyingRegOtp, setVerifyingRegOtp] = useState(false);
   const [regResendCooldown, setRegResendCooldown] = useState(0);
 
   // ── Forgot password ────────────────────────────────────────────────────────
@@ -283,8 +287,53 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }
   };
 
-  // ── REGISTER — Step 1: validate form & send email OTP ─────────────────────
-  const handleRegisterSendOtp = async (e: React.FormEvent) => {
+  // ── REGISTER — Inline Send OTP ────────────────────────────────────────────
+  const handleSendInlineRegOtp = async () => {
+    setError('');
+    const cleanEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Please enter a valid email address first.');
+      return;
+    }
+    setSendingRegOtp(true);
+    try {
+      const result = await ckcService.sendRegistrationOtp(cleanEmail);
+      setRegOtpSent(true);
+      setRegOtp('');
+      setEmailVerifiedToken('');
+      startRegCountdown(result.resendCooldownSeconds ?? 120);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send verification code.');
+    } finally {
+      setSendingRegOtp(false);
+    }
+  };
+
+  // ── REGISTER — Inline Verify OTP ──────────────────────────────────────────
+  const handleVerifyInlineRegOtp = async () => {
+    setError('');
+    const cleanEmail = email.trim().toLowerCase();
+    if (regOtp.trim().length !== 6) {
+      setError('Please enter the full 6-digit verification code.');
+      return;
+    }
+    setVerifyingRegOtp(true);
+    try {
+      const verifyResult = await ckcService.verifyRegistrationOtp({
+        email: cleanEmail,
+        otp: regOtp.trim(),
+      });
+      setEmailVerifiedToken(verifyResult.verificationToken);
+      setRegOtpSent(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Incorrect verification code.');
+    } finally {
+      setVerifyingRegOtp(false);
+    }
+  };
+
+  // ── REGISTER — Final Form Submit ──────────────────────────────────────────
+  const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
@@ -325,6 +374,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError('Please enter a valid email address.');
       return;
     }
+    if (!emailVerifiedToken) {
+      setError('Please verify your email address using Send OTP before registering.');
+      return;
+    }
     if (!/^[+\d\s()-]{10,16}$/.test(phone.trim())) {
       setError('Please enter a valid 10-digit phone number.');
       return;
@@ -342,51 +395,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     setSubmitting(true);
     try {
-      const result = await ckcService.sendRegistrationOtp(email.trim().toLowerCase());
-      startRegCountdown(result.resendCooldownSeconds ?? 120);
-      setRegOtp('');
-      setMode('register_otp');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to send verification code.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // ── REGISTER — Resend OTP ──────────────────────────────────────────────────
-  const handleRegResendOtp = async () => {
-    if (regResendCooldown > 0) return;
-    setError('');
-    setSubmitting(true);
-    try {
-      const result = await ckcService.sendRegistrationOtp(email.trim().toLowerCase());
-      startRegCountdown(result.resendCooldownSeconds ?? 120);
-      setRegOtp('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to resend code.');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  // ── REGISTER — Step 2: verify OTP & complete registration ─────────────────
-  const handleRegVerifyAndRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError('');
-    if (regOtp.trim().length !== 6) {
-      setError('Please enter the 6-digit verification code.');
-      return;
-    }
-    setSubmitting(true);
-    try {
-      // Verify the OTP
-      const verifyResult = await ckcService.verifyRegistrationOtp({
-        email: email.trim().toLowerCase(),
-        otp: regOtp.trim(),
-      });
-
-      // Now complete registration
-      const aadhaarDigits = aadhaarInput.replace(/\D/g, '');
       const session = await ckcService.registerAccount({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
@@ -403,7 +411,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         phone: phone.trim(),
         password,
         agreedToClubTerms,
-        emailVerificationToken: verifyResult.verificationToken,
+        emailVerificationToken: emailVerifiedToken,
       });
       onAuthenticated(session);
       onClose();
@@ -704,7 +712,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* ── REGISTER FORM ── */}
         {mode === 'register' && (
           <form
-            onSubmit={handleRegisterSendOtp}
+            onSubmit={handleRegisterSubmit}
             className="mt-4 max-h-[65vh] space-y-4 overflow-y-auto pr-1"
             noValidate
           >
@@ -875,17 +883,94 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-zinc-200">Email Address *</label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="player@example.com"
-                  className="liquid-glass-input mt-1 w-full rounded-xl px-3.5 py-2.5 text-sm"
-                />
+                <label className="block text-xs font-semibold text-zinc-200">
+                  Email Address * {emailVerifiedToken && (
+                    <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                      <CheckCircle2 className="h-3 w-3" /> Verified
+                    </span>
+                  )}
+                </label>
+                <div className="mt-1 flex gap-2">
+                  <input
+                    type="email"
+                    value={email}
+                    disabled={Boolean(emailVerifiedToken)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (regOtpSent) setRegOtpSent(false);
+                      if (emailVerifiedToken) setEmailVerifiedToken('');
+                    }}
+                    placeholder="player@example.com"
+                    className="liquid-glass-input w-full rounded-xl px-3.5 py-2.5 text-sm disabled:opacity-70"
+                  />
+                  {emailVerifiedToken ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmailVerifiedToken('');
+                        setRegOtpSent(false);
+                        setRegOtp('');
+                      }}
+                      className="shrink-0 rounded-xl border border-white/25 bg-white/10 px-3.5 py-2 text-xs font-semibold text-white hover:bg-white/20"
+                    >
+                      Change
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={sendingRegOtp || regResendCooldown > 0}
+                      onClick={() => void handleSendInlineRegOtp()}
+                      className="shrink-0 rounded-xl border border-white/35 bg-white/95 px-4 py-2 text-xs font-bold text-black transition-all hover:bg-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {sendingRegOtp
+                        ? 'Sending...'
+                        : regResendCooldown > 0
+                          ? `Resend ${formatCountdown(regResendCooldown)}`
+                          : regOtpSent
+                            ? 'Resend OTP'
+                            : 'Send OTP'}
+                    </button>
+                  )}
+                </div>
               </div>
+
+              {regOtpSent && !emailVerifiedToken && (
+                <div className="liquid-glass-subtle rounded-xl border border-white/20 p-3">
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-zinc-300">
+                    <span className="flex items-center gap-1.5">
+                      <Mail className="h-3.5 w-3.5 text-white" />
+                      OTP sent to <strong className="text-white">{email}</strong>
+                    </span>
+                    {regResendCooldown > 0 && (
+                      <span className="font-mono-id text-zinc-400">
+                        Resend in {formatCountdown(regResendCooldown)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={regOtp}
+                      onChange={(e) => setRegOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      placeholder="Enter 6-digit OTP"
+                      className="liquid-glass-input font-mono-id w-full rounded-xl px-3.5 py-2 text-center text-base tracking-[0.35em]"
+                    />
+                    <button
+                      type="button"
+                      disabled={verifyingRegOtp || regOtp.length !== 6}
+                      onClick={() => void handleVerifyInlineRegOtp()}
+                      className="shrink-0 rounded-xl border border-white/40 bg-white/95 px-5 py-2 text-xs font-bold uppercase tracking-wider text-black transition-all hover:bg-white disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      {verifyingRegOtp ? 'Verifying...' : 'Verify'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-semibold text-zinc-200">Phone Number *</label>
                 <input
@@ -928,45 +1013,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               disabled={submitting}
               className="w-full rounded-full border border-white/40 bg-white/95 py-3 text-xs font-bold uppercase tracking-wider text-black shadow-[0_0_24px_rgba(255,255,255,0.2)] transition-all hover:bg-white disabled:opacity-60"
             >
-              {submitting ? 'Sending Verification Code...' : 'Verify Email & Continue'}
-            </button>
-          </form>
-        )}
-
-        {/* ── REGISTRATION OTP STEP ── */}
-        {mode === 'register_otp' && (
-          <form onSubmit={handleRegVerifyAndRegister} className="mt-4 space-y-4" noValidate>
-            <div className="flex items-center gap-2 rounded-xl bg-white/5 p-3 text-xs text-zinc-300">
-              <Mail className="h-4 w-4 shrink-0 text-white" />
-              <span>Code sent to <strong className="text-white">{email}</strong></span>
-            </div>
-
-            {renderOtpInput(regOtp, setRegOtp, 'Enter 6-Digit Verification Code *')}
-
-            <div className="flex items-center justify-between">
-              <span className="text-xs text-zinc-400">
-                {regResendCooldown > 0
-                  ? `Resend in ${formatCountdown(regResendCooldown)}`
-                  : 'Didn\'t receive a code?'}
-              </span>
-              <button
-                type="button"
-                disabled={regResendCooldown > 0 || submitting}
-                onClick={() => void handleRegResendOtp()}
-                className="flex items-center gap-1 text-xs font-semibold text-white underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                <RefreshCw className="h-3 w-3" /> Resend Code
-              </button>
-            </div>
-
-            {error && <p className="text-xs font-medium text-rose-400">{error}</p>}
-
-            <button
-              type="submit"
-              disabled={submitting || regOtp.length !== 6}
-              className="w-full rounded-full border border-white/40 bg-white/95 py-3 text-xs font-bold uppercase tracking-wider text-black shadow-[0_0_24px_rgba(255,255,255,0.2)] transition-all hover:bg-white disabled:opacity-60"
-            >
-              {submitting ? 'Verifying & Registering...' : 'Verify & Complete Registration'}
+              {submitting ? 'Submitting Registration...' : 'Register & Issue CKC Player ID'}
             </button>
           </form>
         )}
