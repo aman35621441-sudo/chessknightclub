@@ -10,6 +10,7 @@ interface NavbarProps {
   siteConfig?: SiteCmsConfig;
   onOpenAuth: (mode: 'signin' | 'register') => void;
   onOpenPanel: () => void;
+  onOpenPlayerPortal: () => void;
   onSignOut: () => void;
 }
 
@@ -18,6 +19,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   siteConfig = DEFAULT_SITE_CMS_CONFIG,
   onOpenAuth,
   onOpenPanel,
+  onOpenPlayerPortal,
   onSignOut,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -71,6 +73,18 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {session.user.role === 'admin' ? 'Admin Panel' : 'Member Panel'}
                 </button>
               )}
+              <button
+                type="button"
+                onClick={onOpenPlayerPortal}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-bold transition-opacity hover:opacity-90 ${
+                  canOpenPanel
+                    ? 'border border-white/25 bg-white/10 text-white'
+                    : 'bg-white text-black'
+                }`}
+              >
+                <LayoutDashboard className="h-3.5 w-3.5" />
+                Player Portal
+              </button>
               <div className="flex items-center gap-2 rounded-lg border border-white/15 bg-white/[0.06] px-3 py-1.5 backdrop-blur-md">
                 <UserCheck className="h-4 w-4 text-white" />
                 <div className="text-left leading-tight">
@@ -156,6 +170,17 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {session.user.role === 'admin' ? 'Open Admin Panel' : 'Open Member Panel'}
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onOpenPlayerPortal();
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-lg border border-white/25 bg-white/10 py-2.5 text-xs font-bold text-white"
+                >
+                  <LayoutDashboard className="h-4 w-4" />
+                  Open Player Portal
+                </button>
                 <div className="flex items-center justify-between rounded-lg border border-white/15 bg-white/[0.06] p-3">
                   <div>
                     <p className="text-sm font-semibold text-white">

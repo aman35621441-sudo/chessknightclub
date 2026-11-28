@@ -10,6 +10,7 @@ import { HeroSection } from './components/HeroSection';
 import { MarqueeStrip } from './components/MarqueeStrip';
 import { Navbar } from './components/Navbar';
 import { PlayerIdSection } from './components/PlayerIdSection';
+import { PlayerPortalModal } from './components/PlayerPortalModal';
 import { PolicyModal } from './components/PolicyModal';
 import { TournamentRegisterModal } from './components/TournamentRegisterModal';
 import { TournamentsSection } from './components/TournamentsSection';
@@ -99,6 +100,7 @@ export function App() {
   }>({ isOpen: false, mode: 'register' });
 
   const [isAdminPanelOpen, setIsAdminPanelOpen] = useState(false);
+  const [isPlayerPortalOpen, setIsPlayerPortalOpen] = useState(false);
   const [announcementsRefreshKey, setAnnouncementsRefreshKey] = useState(0);
   const [tournamentsRefreshKey, setTournamentsRefreshKey] = useState(0);
   const [siteConfigRefreshKey, setSiteConfigRefreshKey] = useState(0);
@@ -265,6 +267,7 @@ export function App() {
           siteConfig={siteConfig}
           onOpenAuth={handleOpenAuth}
           onOpenPanel={() => setIsAdminPanelOpen(true)}
+          onOpenPlayerPortal={() => setIsPlayerPortalOpen(true)}
           onSignOut={handleSignOut}
         />
 
@@ -401,6 +404,20 @@ export function App() {
           setSiteConfigRefreshKey((prev) => prev + 1)
         }
       />
+
+      {session && (
+        <PlayerPortalModal
+          isOpen={isPlayerPortalOpen}
+          session={session}
+          onClose={() => setIsPlayerPortalOpen(false)}
+          onSignOut={handleSignOut}
+          onOpenTournamentRegister={(tournamentId, categoryId) => {
+            setIsPlayerPortalOpen(false);
+            setRegModalState({ isOpen: true, tournamentId, categoryId });
+          }}
+          onSessionUpdated={(next) => setSession(next)}
+        />
+      )}
     </div>
   );
 }

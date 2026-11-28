@@ -23,6 +23,7 @@ import {
   PanelPermission,
   PaymentGatewayId,
   PlayerHistoryResponse,
+  PlayerPortalResponse,
   PlayerProfile,
   PlayerVerificationResponse,
   RegisterAccountPayload,
@@ -950,6 +951,35 @@ export const ckcService = {
       newPassword: string;
     }): Promise<{ ok: boolean }> {
       return apiRequest('/api/admin/settings/change-password', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+    },
+  },
+
+  playerApi: {
+    getPortal(): Promise<PlayerPortalResponse> {
+      return apiRequest('/api/player/portal');
+    },
+
+    updateProfile(payload: {
+      phone?: string;
+      district?: string;
+      state?: string;
+      address?: string;
+      playerPhotoDataUrl?: string;
+    }): Promise<{ profile: PlayerProfile }> {
+      return apiRequest('/api/player/profile', {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+    },
+
+    changePassword(payload: {
+      currentPassword: string;
+      newPassword: string;
+    }): Promise<{ ok: boolean }> {
+      return apiRequest('/api/player/change-password', {
         method: 'POST',
         body: JSON.stringify(payload),
       });

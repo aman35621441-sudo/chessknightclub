@@ -731,6 +731,274 @@ export function createApp() {
     }
   });
 
+  // 1b. Player Portal Aggregate Data (authenticated player)
+  app.get('/api/player/portal', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const user = await ckcRepository.findUserById(req.auth!.sub);
+      if (!user) {
+        res.status(404).json({ error: 'Player account not found.' });
+        return;
+      }
+
+      const [
+        registrations,
+        allPublishedResults,
+        tournaments,
+        announcements,
+        allWaitlist,
+        allInquiries,
+      ] = await Promise.all([
+        ckcRepository.listRegistrationsForUser(user.id, user.email),
+        ckcRepository.listTournamentResults({ publishedOnly: true }),
+        ckcRepository.listTournaments({ includeDrafts: false }),
+        ckcRepository.listAnnouncements(),
+        ckcRepository.listAllWaitlist(),
+        ckcRepository.listAllInquiries(),
+      ]);
+
+      const playerIdUpper = user.ckc_player_id.toUpperCase();
+      const myResults = allPublishedResults.filter(
+        (r) =>
+          (r.ckc_player_id && r.ckc_player_id.toUpperCase() === playerIdUpper) ||
+          registrations.some((reg) => reg.id === r.registration_id)
+      );
+
+      const academyWaitlist = allWaitlist.filter(
+        (w) => w.email.trim().toLowerCase() === user.email.trim().toLowerCase()
+      );
+      const inquiries = allInquiries.filter(
+        (inq) => inq.email.trim().toLowerCase() === user.email.trim().toLowerCase()
+      );
+
+      // Compute leaderboard from published tournament results
+      const leaderMap = new Map<
+        string,
+        {
+          ckcPlayerId: string | null;
+          playerName: string;
+          tournaments: Set<string>;
+          bestRank: number;
+          totalPrizeInr: number;
+          medalsCount: number;
+          certificatesCount: number;
+        }
+      >();
+      for (const r of allPublishedResults) {
+        const key = (r.ckc_player_id || r.player_name).trim().toUpperCase();
+        const existing = leaderMap.get(key) ?? {
+          ckcPlayerId: r.ckc_player_id,
+          playerName: r.player_name,
+          tournaments: new Set<string>(),
+          bestRank: r.rank_position,
+          totalPrizeInr: 0,
+          medalsCount: 0,
+          certificatesCount: 0,
+        };
+        existing.tournaments.add(r.tournament_id);
+        existing.bestRank = Math.min(existing.bestRank, r.rank_position);
+        existing.totalPrizeInr += Number(r.cash_prize_inr || 0);
+        if (r.rank_position <= 10 || /medal|trophy|champion|place/i.test(r.award_title)) {
+          existing.medalsCount += 1;
+        }
+        if (r.certificate_code) {
+          existing.certificatesCount += 1;
+        }
+        leaderMap.set(key, existing);
+      }
+
+      const leaderboard = Array.from(leaderMap.values())
+        .sort((a, b) => a.bestRank - b.bestRank || b.totalPrizeInr - a.totalPrizeInr)
+        .slice(0, 25)
+        .map((entry, idx) => ({
+          rank: idx + 1,
+          ckcPlayerId: entry.ckcPlayerId,
+          playerName: entry.playerName,
+          tournamentsCount: entry.tournaments.size,
+          bestRank: entry.bestRank,
+          totalPrizeInr: entry.totalPrizeInr,
+          medalsCount: entry.medalsCount,
+          certificatesCount: entry.certificatesCount,
+        }));
+
+      const distinctPlayedTournaments = new Set(myResults.map((r) => r.tournament_id));
+      const confirmedRegistrations = registrations.filter(
+        (r) => r.payment_status === 'paid_verified'
+      ).length;
+      const pendingPayments = registrations.filter(
+        (r) => r.payment_status === 'pending_payment'
+      ).length;
+      const upcomingTournaments = tournaments.filter((t) =>
+        ['upcoming', 'registration_open', 'ongoing'].includes(t.status)
+      ).length;
+      const bestTournamentRank =
+        myResults.length > 0 ? Math.min(...myResults.map((r) => r.rank_position)) : null;
+      const totalMedals = myResults.filter(
+        (r) => r.rank_position <= 10 || /medal|trophy|champion|place/i.test(r.award_title)
+      ).length;
+      const certificatesEarned = myResults.filter((r) => Boolean(r.certificate_code)).length;
+
+      // Read player photo as data URL if saved on disk
+      let photoDataUrl: string | null = null;
+      if (user.photo_path) {
+        try {
+          const absPath = path.resolve(process.cwd(), user.photo_path);
+          if (fs.existsSync(absPath)) {
+            const ext = path.extname(absPath).slice(1).toLowerCase();
+            const mime = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
+            photoDataUrl = `data:${mime};base64,${fs.readFileSync(absPath).toString('base64')}`;
+          }
+        } catch {
+          photoDataUrl = null;
+        }
+      }
+
+      res.json({
+        profile: sanitizeUser(user),
+        photoDataUrl,
+        stats: {
+          totalTournamentsPlayed: distinctPlayedTournaments.size,
+          upcomingTournaments,
+          confirmedRegistrations,
+          totalWins: 0,
+          totalDraws: 0,
+          totalLosses: 0,
+          bestTournamentRank,
+          totalMedals,
+          certificatesEarned,
+          academyCoursesEnrolled: academyWaitlist.length,
+          learningProgressPct: 0,
+          pendingPayments,
+        },
+        registrations: registrations.map((r) => ({
+          id: r.id,
+          user_id: r.user_id,
+          ckc_player_id: r.ckc_player_id,
+          tournament_id: r.tournament_id,
+          category_id: r.category_id,
+          category_name: r.category_name,
+          entry_fee_inr: Number(r.entry_fee_inr),
+          player_name: r.player_name,
+          email: r.email,
+          phone: r.phone,
+          city: r.city,
+          preferred_gateway: r.preferred_gateway,
+          order_id: r.order_id,
+          payment_status: r.payment_status,
+          registration_status: r.registration_status || 'pending',
+          attendance_status: r.attendance_status || 'unmarked',
+          admin_notes: r.admin_notes || '',
+          created_at: r.created_at,
+        })),
+        results: myResults,
+        leaderboard,
+        tournaments,
+        announcements: announcements.map((a) => ({
+          id: a.id,
+          category: a.category,
+          title: a.title,
+          dateLabel: a.date_label,
+          statusTag: a.status_tag,
+          summary: a.summary,
+          details: parseStringArray(a.details_json),
+          isPublished: a.is_published !== false && a.is_published !== 0,
+          scheduledFor: a.scheduled_for ?? null,
+          imageUrl: a.image_url ?? null,
+          targetGroup: (a.target_group as EmailTargetGroup) ?? 'all_players',
+        })),
+        academyWaitlist: academyWaitlist.map((w) => ({
+          id: w.id,
+          name: w.name,
+          email: w.email,
+          phone: w.phone,
+          status: w.status,
+          createdAt: w.created_at,
+        })),
+        inquiries: inquiries.map((i) => ({
+          id: i.id,
+          name: i.name,
+          email: i.email,
+          category: i.category,
+          message: i.message,
+          status: i.status,
+          mail_status: i.mail_status,
+          created_at: i.created_at,
+        })),
+      });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to load player portal.',
+      });
+    }
+  });
+
+  app.patch('/api/player/profile', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const user = await ckcRepository.findUserById(req.auth!.sub);
+      if (!user) {
+        res.status(404).json({ error: 'Player account not found.' });
+        return;
+      }
+      const phone = req.body?.phone !== undefined ? String(req.body.phone).trim() : user.phone;
+      const district =
+        req.body?.district !== undefined ? String(req.body.district).trim() : user.district;
+      const state = req.body?.state !== undefined ? String(req.body.state).trim() : user.state;
+      const address =
+        req.body?.address !== undefined ? String(req.body.address).trim() : user.address;
+      const playerPhotoDataUrl = String(req.body?.playerPhotoDataUrl ?? '').trim();
+
+      let photoPath = user.photo_path;
+      if (playerPhotoDataUrl) {
+        photoPath = saveBase64Upload({
+          userId: user.id,
+          fileType: 'player_photo',
+          dataUrl: playerPhotoDataUrl,
+          allowPdf: false,
+        });
+      }
+
+      const updated = await ckcRepository.updateUserByAdmin(user.id, {
+        phone: phone || null,
+        district: district || null,
+        state: state || null,
+        address: address || null,
+        city: district && state ? `${district}, ${state}` : user.city,
+        photo_path: photoPath,
+      });
+
+      res.json({ profile: sanitizeUser(updated ?? user) });
+    } catch (err) {
+      res.status(400).json({
+        error: err instanceof Error ? err.message : 'Failed to update profile.',
+      });
+    }
+  });
+
+  app.post('/api/player/change-password', requireAuth, async (req: AuthenticatedRequest, res) => {
+    try {
+      const currentPassword = String(req.body?.currentPassword ?? '');
+      const newPassword = String(req.body?.newPassword ?? '');
+      if (!currentPassword || newPassword.length < 8) {
+        res.status(400).json({
+          error: 'Current password and a new password of at least 8 characters are required.',
+        });
+        return;
+      }
+      const user = await ckcRepository.findUserById(req.auth!.sub);
+      if (!user || !verifyPassword(currentPassword, user.password_hash)) {
+        res.status(401).json({ error: 'Current password is incorrect.' });
+        return;
+      }
+      await ckcRepository.updateUserByAdmin(user.id, {
+        password_hash: hashPassword(newPassword),
+      });
+      res.json({ ok: true });
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to change password.',
+      });
+    }
+  });
+
   // 2. Public CKC Player ID Verification
   app.get('/api/players/verify/:ckcPlayerId', async (req, res) => {
     try {

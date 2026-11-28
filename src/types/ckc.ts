@@ -730,3 +730,42 @@ export interface AdminSettingsResponse {
     };
   };
 }
+
+export interface PlayerPortalStats {
+  totalTournamentsPlayed: number;
+  upcomingTournaments: number;
+  confirmedRegistrations: number;
+  totalWins: number;
+  totalDraws: number;
+  totalLosses: number;
+  bestTournamentRank: number | null;
+  totalMedals: number;
+  certificatesEarned: number;
+  academyCoursesEnrolled: number;
+  learningProgressPct: number;
+  pendingPayments: number;
+}
+
+export interface PlayerLeaderboardEntry {
+  rank: number;
+  ckcPlayerId: string | null;
+  playerName: string;
+  tournamentsCount: number;
+  bestRank: number;
+  totalPrizeInr: number;
+  medalsCount: number;
+  certificatesCount: number;
+}
+
+export interface PlayerPortalResponse {
+  profile: PlayerProfile;
+  photoDataUrl: string | null;
+  stats: PlayerPortalStats;
+  registrations: AdminRegistrationRow[];
+  results: TournamentResultRecord[];
+  leaderboard: PlayerLeaderboardEntry[];
+  tournaments: ManagedTournament[];
+  announcements: AnnouncementItem[];
+  academyWaitlist: AdminWaitlistRow[];
+  inquiries: AdminInquiryRow[];
+}
